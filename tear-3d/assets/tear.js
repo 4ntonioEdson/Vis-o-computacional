@@ -375,7 +375,7 @@ function applyPose(p){
   const g = geo, d = 7;
   const off = [-d*p.shed, d*p.shed];
   dyn.shafts.forEach((sg,k) => sg.position.y = g.yw + off[k]);
-  const rest = 0.075, press = 0.012;   // ponta levantada em repouso; ao pisar, a ponta desce e puxa o quadro
+  const rest = 0.08, press = -0.01;   // ponta levantada em repouso; ao pisar, a ponta desce e puxa o quadro
   dyn.treadles[0].rotation.x = rest + (press-rest)*Math.max(p.shed,0);
   dyn.treadles[1].rotation.x = rest + (press-rest)*Math.max(-p.shed,0);
   dyn.beater.rotation.x = g.th0 + (g.th1-g.th0)*p.beat;
@@ -548,7 +548,12 @@ function partAtClient(cx, cy){
 /* ---------- painel ---------- */
 const picksEl = $('#picks');
 let playing = true, speed = 1, T = 0.05;
-$('#play').addEventListener('click', () => { playing = !playing; $('#play').textContent = playing ? 'Pausar' : 'Tecer'; });
+$('#play').addEventListener('click', () => {
+  playing = !playing;
+  if (playing && window.loomHardware) window.loomHardware.hardwareActive = false;
+  $('#play').textContent = playing ? 'Pausar' : 'Tecer';
+  renderProd();
+});
 $('#speed').addEventListener('input', e => { speed = +e.target.value; $('#speed-o').textContent = speed.toFixed(1).replace('.', ',') + '×'; });
 let explodeGoal = 0;
 function setExplode(v){ explodeGoal = v; $('#explode').value = v; $('#explode-o').textContent = Math.round(v*100) + '%'; $('#explode-btn').setAttribute('aria-pressed', v > .05); }
@@ -610,6 +615,64 @@ window.loomAPI = {
   },
   select(k){ lastInput = performance.now(); if (k) select(k); else setSel(null); },
   name(k){ return PARTS[k] ? PARTS[k].n : ''; }
+};
+
+/* ---------- API para controle por hardware físico (ESP32) ---------- */
+window.loomHardware = {
+  hardwareActive: false,
+  get playing(){ return playing; },
+  set playing(v){
+    playing = v;
+    const btn = $('#play');
+    if (btn) btn.textContent = playing ? 'Pausar' : 'Tecer';
+    renderProd();
+  },
+  get T(){ return T; },
+  set T(v){
+    T = Math.max(0, v);
+    applyPose(pose(T));
+    updCycle();
+    renderProd();
+  },
+  flashPedal(index){
+    if (dyn.treadles && dyn.treadles[index]){
+      const mesh = dyn.treadles[index].children[0];
+      if (mesh && mesh.material){
+        if (!mesh.userData.origMat) {
+          mesh.userData.origMat = mesh.material;
+          mesh.material = mesh.material.clone();
+        }
+        mesh.material.emissive.setHex(0x3498db); // Azul de destaque
+        mesh.material.emissiveIntensity = 0.9;
+        setTimeout(() => {
+          if (mesh.material) {
+            mesh.material.emissive.setHex(0x000000);
+            mesh.material.emissiveIntensity = 0;
+          }
+        }, 550);
+      }
+    }
+  },
+  flashBeater(){
+    if (dyn.beater){
+      dyn.beater.traverse(child => {
+        if (child.isMesh && child.material){
+          if (!child.userData.origMat) {
+            child.userData.origMat = child.material;
+            child.material = child.material.clone();
+          }
+          child.material.emissive.setHex(0x2ecc71); // Verde na batida
+          child.material.emissiveIntensity = 0.8;
+          setTimeout(() => {
+            if (child.material) {
+              child.material.emissive.setHex(0x000000);
+              child.material.emissiveIntensity = 0;
+            }
+          }, 400);
+        }
+      });
+    }
+  }
 };
 
 /* ---------- interface de apresentação ---------- */
@@ -716,8 +779,13 @@ function renderProd(){
   $('#p-jhv').textContent = br(prod.jh, prod.jh % 1 ? 1 : 0);
   $('#p-dman').textContent = fmtLen(dMan); $('#p-dauto').textContent = fmtLen(dAuto);
   $('#p-x').textContent = `A máquina faz cerca de ${Math.round(dAuto/dMan)} vezes mais tapete no mesmo tempo.`;
-  prodEl.classList.toggle('paused', !playing);
-  $('#p-state').textContent = playing ? 'Tear ligado' : 'Tear pausado';
+  const isHw = window.loomHardware && window.loomHardware.hardwareActive;
+  prodEl.classList.toggle('paused', !playing && !isHw);
+  if (isHw) {
+    $('#p-state').textContent = 'Modo Manual (ESP32)';
+  } else {
+    $('#p-state').textContent = playing ? 'Tear ligado' : 'Tear pausado';
+  }
 }
 readProdParams();
 if (window.innerWidth < 900) setProd(false);
@@ -732,7 +800,7 @@ function updCycle(){
   const f = T - Math.floor(T);
   const st = BOUNDS.findIndex(b => f >= b[0] && f < b[1]);
   if (st !== curStep){ stepLis.forEach((li,i) => { li.classList.toggle('on', i === st); if (i !== st) li.style.setProperty('--p', 0); }); curStep = st; }
-  if (st >= 0){ const b = BOUNDS[st]; stepLis[st].style.setProperty('--p', ((f-b[0])/(b[1]-b[0])).toFixed(3)); }
+  if (st >= 0 && stepLis[st]){ const b = BOUNDS[st]; stepLis[st].style.setProperty('--p', ((f-b[0])/(b[1]-b[0])).toFixed(3)); }
 }
 
 /* ---------- loop ---------- */

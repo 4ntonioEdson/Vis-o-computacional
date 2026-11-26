@@ -37,6 +37,7 @@
           <button id="cam-btn2">Gestos</button>
           <button id="prod-btn" aria-pressed="true">Produção</button>
           <button id="full-btn">Tela cheia</button>
+          <a href="caminho_corrente_pedais.html" style="text-decoration:none; padding:7px 12px; border-radius:9px; font-size:13.5px; color:inherit; display:flex; align-items:center; gap:4px;" title="Ver o circuito e caminho da corrente nos pedais">⚡ Circuito</a>
         </div>
         <button id="panel-btn" class="burger glass" aria-label="Abrir menu" aria-expanded="false" aria-controls="panel"><span></span><span></span><span></span></button>
       </div>
@@ -144,6 +145,11 @@
       <ul id="parts"></ul>
     </section>
     <section>
+      <h2>Circuito dos Pedais (ESP32)</h2>
+      <p class="note">Simulador elétrico interativo: veja o caminho da corrente, resistores de pull-up e funcionamento dos sensores físicos ao acionar os pedais.</p>
+      <div class="row"><a class="btn" href="caminho_corrente_pedais.html" style="text-decoration:none; text-align:center; display:block; width:100%;">⚡ Ver Caminho da Corrente</a></div>
+    </section>
+    <section>
       <h2>Abrir no celular</h2>
       <p class="note">Aponte a câmera do celular para o código. A versão de celular mostra o modelo e a explicação de cada peça, sem o controle por gestos.</p>
       <div id="qr"></div>
@@ -162,6 +168,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="assets/tear.js"></script>
+<script src="assets/tear-hardware.js"></script>
 <script type="module" src="assets/gestos.js"></script>
 <script>
   // aviso para quem abrir a versão completa num celular
