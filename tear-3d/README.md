@@ -68,3 +68,11 @@ O ideal é substituir por medições feitas na oficina.
 - [three.js r128](https://threejs.org/) para o 3D
 - [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker) para a detecção das mãos
 - [qrcodejs](https://github.com/davidshimjs/qrcodejs) para o QR code
+
+## Desafio e ranking (versão com conta)
+
+- Ao abrir o site aparece a tela de início: entrar com o ID, criar cadastro ou só explorar o tear.
+- `cadastro.html`: nome, unidade SENAI (112 unidades do estado de SP: 17 faculdades e campi e 95 escolas) e curso. O banco gera o ID automático (`TEAR-0001`, `TEAR-0002`, …).
+- Desafio de 60 s: teça seguindo o ciclo pedal esquerdo → batente → pedal direito → batente. Passada certa = 10 pontos; acionamento fora da ordem = −3. Funciona com o ESP32 (USB) ou com os botões e as teclas 1·2·3 / A·S·D.
+- `ranking.html`: melhor resultado de cada pessoa, com filtro por unidade e atualização automática (bom para deixar numa TV).
+- Banco: Supabase (projeto `raizes-do-tear`). As tabelas ficam fechadas; o site só chama as funções `cadastrar_jogador`, `buscar_jogador`, `registrar_partida` (calcula os pontos no servidor e recusa resultados impossíveis) e `ranking`.

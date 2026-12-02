@@ -29,6 +29,9 @@
   let serialStopping = false;
 
   // Estado do hardware / simulação
+  const NOME_ACAO = { pedal_esq: 'pedal esquerdo', batente_1: 'batente', pedal_dir: 'pedal direito', batente_2: 'batente' };
+  const NEXT_ACTION = { pedal_esq: 'batente_1', batente_1: 'pedal_dir', pedal_dir: 'batente_2', batente_2: 'pedal_esq' };
+
   const hwState = {
     mode: 'virtual', // 'virtual' | 'serial' | 'ws'
     connected: false,
@@ -44,103 +47,45 @@
 
     const badge = document.createElement('div');
     badge.id = 'hw-status-badge';
+    badge.className = 'glass';
+    badge.setAttribute('role', 'region');
+    badge.setAttribute('aria-label', 'Controle do tear pelos pedais');
     badge.innerHTML = `
-      <div style="
-        position: fixed;
-        bottom: 20px;
-        right: 20px;
-        background: rgba(22, 28, 36, 0.92);
-        -webkit-backdrop-filter: blur(12px);
-        backdrop-filter: blur(12px);
-        color: #f0f3f6;
-        padding: 12px 14px;
-        border-radius: 12px;
-        box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-        font-family: 'Archivo', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        font-size: 13px;
-        z-index: 9999;
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        border: 1px solid rgba(255,255,255,0.14);
-        min-width: 268px;
-        max-width: 310px;
-        pointer-events: auto;
-      ">
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-          <span style="font-weight: 600; display: flex; align-items: center; gap: 7px; font-size: 13px;">
-            <span id="hw-dot" style="width: 9px; height: 9px; border-radius: 50%; background: #f39c12; display: inline-block; flex-shrink: 0;"></span>
-            Controle do Tear
-          </span>
-          <span id="hw-status-text" style="font-size: 11px; opacity: 0.85; white-space: nowrap;">Modo Virtual</span>
-        </div>
-
-        <div style="display: flex; gap: 6px; align-items: center;">
+      <div class="hw-top">
+        <span class="hw-title"><span id="hw-dot" class="hw-dot"></span>Pedais do tear</span>
+        <span id="hw-status-text" class="hw-mode">Modo virtual</span>
+        <button id="hw-min" class="x hw-min" type="button" aria-label="Recolher controle dos pedais" aria-expanded="true">–</button>
+      </div>
+      <div class="hw-body">
+        <div class="hw-actions">
           ${supportsWebSerial
-            ? `<button id="hw-serial-btn" type="button" style="
-                flex: 1;
-                border: 1px solid rgba(52, 152, 219, 0.55);
-                background: rgba(52, 152, 219, 0.18);
-                color: #eaf6ff;
-                padding: 5px 8px;
-                border-radius: 7px;
-                font-size: 11.5px;
-                font-weight: 600;
-                cursor: pointer;
-                transition: background 0.18s, border-color 0.18s;
-              " title="Conectar ESP32/Arduino direto pela porta USB (Chrome/Edge)">🔌 Conectar USB</button>`
-            : `<span style="flex: 1; font-size: 10.5px; color: #9eaeae;" title="Use Chrome ou Edge no computador para conectar o Arduino via USB">USB direto: use Chrome/Edge</span>`
-          }
-          <button id="hw-auto-btn" type="button" style="
-            display: none;
-            border: 1px solid rgba(46, 204, 113, 0.5);
-            background: rgba(46, 204, 113, 0.16);
-            color: #d4fbe3;
-            padding: 5px 8px;
-            border-radius: 7px;
-            font-size: 11.5px;
-            font-weight: 600;
-            cursor: pointer;
-            white-space: nowrap;
-          " title="Retomar tecelagem automática contínua">▶ Auto</button>
+            ? `<button id="hw-serial-btn" class="hw-btn" type="button" title="Conectar o ESP32 pela porta USB (Chrome ou Edge)">Conectar USB</button>`
+            : `<span class="hw-nousb" title="Use Chrome ou Edge no computador para conectar o ESP32 via USB">USB: use Chrome ou Edge</span>`}
+          <button id="hw-auto-btn" class="hw-btn ghost" type="button" hidden title="Voltar à tecelagem automática">▶ Automático</button>
         </div>
-
-        <div id="hw-sensors-indicators" style="display: flex; gap: 6px; font-size: 11px;">
-          <button id="hw-led-pedal-esq" type="button" data-sensor="pedal_esq" style="
-            flex: 1; text-align: center; padding: 6px 4px; border-radius: 6px;
-            border: 1px solid rgba(255,255,255,0.12);
-            background: rgba(255,255,255,0.08); color: #f0f3f6;
-            cursor: pointer; transition: all 0.15s; line-height: 1.25;
-          " title="Acionar Pedal Esquerdo (Tecla 1 ou A)">
-            <div style="font-weight: 600;">Pedal Esq</div>
-            <div style="font-size: 9.5px; opacity: 0.7;">[1 / A]</div>
-          </button>
-          <button id="hw-led-batente" type="button" data-sensor="batente" style="
-            flex: 1; text-align: center; padding: 6px 4px; border-radius: 6px;
-            border: 1px solid rgba(255,255,255,0.12);
-            background: rgba(255,255,255,0.08); color: #f0f3f6;
-            cursor: pointer; transition: all 0.15s; line-height: 1.25;
-          " title="Acionar Batente (Tecla 2 ou S)">
-            <div style="font-weight: 600;">Batente</div>
-            <div style="font-size: 9.5px; opacity: 0.7;">[2 / S]</div>
-          </button>
-          <button id="hw-led-pedal-dir" type="button" data-sensor="pedal_dir" style="
-            flex: 1; text-align: center; padding: 6px 4px; border-radius: 6px;
-            border: 1px solid rgba(255,255,255,0.12);
-            background: rgba(255,255,255,0.08); color: #f0f3f6;
-            cursor: pointer; transition: all 0.15s; line-height: 1.25;
-          " title="Acionar Pedal Direito (Tecla 3 ou D)">
-            <div style="font-weight: 600;">Pedal Dir</div>
-            <div style="font-size: 9.5px; opacity: 0.7;">[3 / D]</div>
-          </button>
+        <div id="hw-sensors-indicators" class="hw-keys">
+          <button id="hw-led-pedal-esq" class="hw-key" type="button" data-sensor="pedal_esq" title="Pedal esquerdo (tecla 1 ou A)"><b>Pedal esq</b><small>1 · A</small></button>
+          <button id="hw-led-batente" class="hw-key" type="button" data-sensor="batente" title="Batente (tecla 2 ou S)"><b>Batente</b><small>2 · S</small></button>
+          <button id="hw-led-pedal-dir" class="hw-key" type="button" data-sensor="pedal_dir" title="Pedal direito (tecla 3 ou D)"><b>Pedal dir</b><small>3 · D</small></button>
         </div>
-
-        <div id="hw-guide" style="font-size: 11px; color: #f39c12; text-align: center; min-height: 15px;">
-          Clique nos botões ou use 1, 2, 3 para simular
-        </div>
+        <div id="hw-guide" class="hw-guide">Clique nos botões ou use 1, 2 e 3</div>
       </div>
     `;
     document.body.appendChild(badge);
+
+    const minBtn = document.getElementById('hw-min');
+    const setMin = (min) => {
+      badge.classList.toggle('min', min);
+      minBtn.textContent = min ? '+' : '–';
+      minBtn.setAttribute('aria-expanded', String(!min));
+      minBtn.setAttribute('aria-label', min ? 'Expandir controle dos pedais' : 'Recolher controle dos pedais');
+      try { localStorage.setItem('tear.hwMin', min ? '1' : '0'); } catch (_) {}
+    };
+    let startMin = window.innerWidth < 900;
+    try { const v = localStorage.getItem('tear.hwMin'); if (v !== null) startMin = v === '1'; } catch (_) {}
+    setMin(startMin);
+    minBtn.addEventListener('click', () => setMin(!badge.classList.contains('min')));
+    window.tearHW = Object.assign(window.tearHW || {}, { expand(){ setMin(false); } });
 
     // Eventos do botão Web Serial
     const serialBtn = document.getElementById('hw-serial-btn');
@@ -209,66 +154,34 @@
     const autoBtn = document.getElementById('hw-auto-btn');
     if (!dot || !text) return;
 
-    if (hwState.mode === 'serial' && hwState.connected) {
-      dot.style.background = '#2ecc71';
-      text.textContent = 'USB Direto (ESP32)';
-      if (serialBtn) {
-        serialBtn.textContent = '🔌 Desconectar USB';
-        serialBtn.style.background = 'rgba(231, 76, 60, 0.2)';
-        serialBtn.style.borderColor = 'rgba(231, 76, 60, 0.55)';
-      }
-    } else if (hwState.mode === 'ws' && hwState.connected) {
-      dot.style.background = '#2ecc71';
-      text.textContent = 'Bridge Python (USB)';
-      if (serialBtn) {
-        serialBtn.textContent = '🔌 Conectar USB';
-        serialBtn.style.background = 'rgba(52, 152, 219, 0.18)';
-        serialBtn.style.borderColor = 'rgba(52, 152, 219, 0.55)';
-      }
-    } else {
-      dot.style.background = '#f39c12';
-      text.textContent = 'Modo Virtual';
-      if (serialBtn) {
-        serialBtn.textContent = '🔌 Conectar USB';
-        serialBtn.style.background = 'rgba(52, 152, 219, 0.18)';
-        serialBtn.style.borderColor = 'rgba(52, 152, 219, 0.55)';
-      }
+    const live = hwState.connected && (hwState.mode === 'serial' || hwState.mode === 'ws');
+    dot.classList.toggle('on', live);
+    text.textContent = hwState.mode === 'serial' && live ? 'ESP32 via USB' : hwState.mode === 'ws' && live ? 'ESP32 via ponte Python' : 'Modo virtual';
+    if (serialBtn){
+      const on = hwState.mode === 'serial' && live;
+      serialBtn.textContent = on ? 'Desconectar USB' : 'Conectar USB';
+      serialBtn.classList.toggle('danger', on);
     }
-
-    if (autoBtn) {
-      const isManual = Boolean(window.loomHardware && window.loomHardware.hardwareActive);
-      autoBtn.style.display = isManual ? 'inline-block' : 'none';
-    }
+    if (autoBtn) autoBtn.hidden = !(window.loomHardware && window.loomHardware.hardwareActive) || document.body.classList.contains('desafio-on');
 
     const setLed = (id, active, isExpected) => {
       const el = document.getElementById(id);
       if (!el) return;
-      if (active) {
-        el.style.background = '#3498db';
-        el.style.borderColor = '#5dade2';
-        el.style.color = '#ffffff';
-        el.style.transform = 'translateY(1px)';
-      } else {
-        el.style.background = isExpected ? 'rgba(243, 156, 18, 0.16)' : 'rgba(255,255,255,0.08)';
-        el.style.borderColor = isExpected ? 'rgba(243, 156, 18, 0.65)' : 'rgba(255,255,255,0.12)';
-        el.style.color = '#f0f3f6';
-        el.style.transform = 'none';
-      }
+      el.classList.toggle('active', !!active);
+      el.classList.toggle('next', !active && !!isExpected);
     };
-
     const exp = hwState.expectedAction;
     setLed('hw-led-pedal-esq', hwState.pedal_esq, exp === 'pedal_esq');
     setLed('hw-led-batente', hwState.batente, exp === 'batente_1' || exp === 'batente_2');
     setLed('hw-led-pedal-dir', hwState.pedal_dir, exp === 'pedal_dir');
   }
 
-  function setGuideText(msg, color = '#f39c12') {
+  function setGuideText(msg, tone) {
     const guide = document.getElementById('hw-guide');
-    if (guide) {
-      guide.textContent = msg;
-      guide.dataset.actionSet = 'true';
-      guide.style.color = color;
-    }
+    if (!guide) return;
+    guide.textContent = msg;
+    guide.dataset.actionSet = 'true';
+    guide.dataset.tone = tone === '#2ecc71' ? 'ok' : tone === '#e74c3c' ? 'err' : (tone || '');
   }
 
   // Interpolação suave para transicionar o progresso T da animação
@@ -315,6 +228,28 @@
 
     if (!isPressed) return; // Apenas atua no acionamento (press)
 
+    // Avalia a ação contra o ciclo esperado (usado pelo desafio e pelo ranking)
+    const expected = hwState.expectedAction;
+    const expSensor = expected.startsWith('batente') ? 'batente' : expected;
+    const ok = sensor === expSensor;
+    const passada = ok && sensor === 'batente';
+    window.dispatchEvent(new CustomEvent('tear:acao', { detail: { sensor, ok, passada, expected: expSensor, modo: hwState.mode } }));
+    // A sequência lógica avança na hora do acionamento (não espera a animação terminar):
+    // pedal esq → batente → pedal dir → batente. Acionamento fora da ordem não avança.
+    if (ok) hwState.expectedAction = NEXT_ACTION[expected] || 'pedal_esq';
+    updateHUD();
+    if (!ok) {
+      if (document.body.classList.contains('desafio-on')) {
+        // No desafio, acionamento fora da ordem conta erro e não move o tear
+        setGuideText('Fora da ordem! Agora é o ' + NOME_ACAO[hwState.expectedAction], '#e74c3c');
+        return;
+      }
+      // Fora do desafio o tear segue o que foi acionado e a sequência se ajusta
+      if (sensor === 'pedal_esq') hwState.expectedAction = 'batente_1';
+      else if (sensor === 'pedal_dir') hwState.expectedAction = 'batente_2';
+      updateHUD();
+    }
+
     // Ativa o modo manual no tear e para a animação contínua automática
     if (window.loomHardware) {
       window.loomHardware.hardwareActive = true;
@@ -342,9 +277,8 @@
       setGuideText('Pedal Esq: Abrindo cala...');
       await smoothTransitionToT(targetPick + 0.22, 220);
 
-      hwState.expectedAction = 'batente_1';
       updateHUD();
-      setGuideText('Naveta passou! Agora acione o Batente');
+      setGuideText('Naveta passou! Agora: batente');
       await smoothTransitionToT(targetPick + 0.50, 280);
     }
     else if (sensor === 'batente') {
@@ -363,14 +297,7 @@
 
       await smoothTransitionToT(targetPick + 1.00, 200);
 
-      const nextPick = targetPick + 1;
-      if (nextPick % 2 === 0) {
-        hwState.expectedAction = 'pedal_esq';
-        setGuideText('Passada registrada! Próximo: Pedal Esq', '#2ecc71');
-      } else {
-        hwState.expectedAction = 'pedal_dir';
-        setGuideText('Passada registrada! Próximo: Pedal Dir', '#2ecc71');
-      }
+      if (ok || !document.body.classList.contains('desafio-on')) setGuideText('Passada registrada! Agora: ' + NOME_ACAO[hwState.expectedAction], '#2ecc71');
       updateHUD();
     }
     else if (sensor === 'pedal_dir') {
@@ -387,9 +314,8 @@
       setGuideText('Pedal Dir: Trocando a cala...');
       await smoothTransitionToT(targetPick + 0.22, 220);
 
-      hwState.expectedAction = 'batente_2';
       updateHUD();
-      setGuideText('Naveta retornou! Agora acione o Batente');
+      setGuideText('Naveta voltou! Agora: batente');
       await smoothTransitionToT(targetPick + 0.50, 280);
     }
   }
@@ -592,6 +518,13 @@
       handleHardwareEvent({ sensor, action: 'release' });
     });
   }
+
+  window.tearHW = Object.assign(window.tearHW || {}, {
+    reset(){ hwState.expectedAction = 'pedal_esq'; hwState.pedal_esq = hwState.pedal_dir = hwState.batente = false; setGuideText('Comece pelo pedal esquerdo'); updateHUD(); },
+    mode(){ return hwState.connected ? hwState.mode : 'virtual'; },
+    refresh(){ updateHUD(); },
+    guide(msg, tone){ setGuideText(msg, tone); }
+  });
 
   function init() {
     createHardwareHUD();

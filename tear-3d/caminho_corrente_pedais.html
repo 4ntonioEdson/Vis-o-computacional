@@ -664,33 +664,33 @@
             <!-- PULL-UP INTERNO EM DESTAQUE (ÁREA DIDÁTICA DO CHIP) -->
             <g id="internal-pullups" transform="translate(15, 160)">
               <rect x="0" y="0" width="190" height="150" rx="8" fill="#0f172a" stroke="#334155" stroke-dasharray="4,3"/>
-              <text x="95" y="18" fill="#f43f5e" font-size="10" font-weight="bold" text-anchor="middle">BARRAMENTO VCC INTERNO (3.3V)</text>
+              <text x="80" y="18" fill="#f43f5e" font-size="10" font-weight="bold" text-anchor="middle">VCC INTERNO (3,3 V)</text>
               
               <!-- Linha de 3.3V com pullups -->
-              <line x1="20" y1="30" x2="170" y2="30" stroke="#f43f5e" stroke-width="3"/>
+              <line x1="15" y1="30" x2="160" y2="30" stroke="#f43f5e" stroke-width="3"/>
 
               <!-- Resistor Pull-up 18 -->
-              <g transform="translate(45, 30)">
+              <g transform="translate(35, 30)">
                 <line x1="0" y1="0" x2="0" y2="15" stroke="#f43f5e" stroke-width="2"/>
                 <path d="M 0 15 L 6 19 L -6 27 L 6 35 L -6 43 L 0 47 L 0 65" fill="none" stroke="#f59e0b" stroke-width="2.2"/>
                 <text x="10" y="38" fill="#94a3b8" font-size="8">45kΩ</text>
-                <text x="-4" y="80" fill="#38bdf8" font-size="9" font-weight="bold">P18</text>
+                <text x="0" y="80" text-anchor="middle" fill="#38bdf8" font-size="9" font-weight="bold">P18</text>
               </g>
 
               <!-- Resistor Pull-up 19 -->
-              <g transform="translate(95, 30)">
+              <g transform="translate(85, 30)">
                 <line x1="0" y1="0" x2="0" y2="15" stroke="#f43f5e" stroke-width="2"/>
                 <path d="M 0 15 L 6 19 L -6 27 L 6 35 L -6 43 L 0 47 L 0 65" fill="none" stroke="#f59e0b" stroke-width="2.2"/>
                 <text x="10" y="38" fill="#94a3b8" font-size="8">45kΩ</text>
-                <text x="-4" y="80" fill="#c084fc" font-size="9" font-weight="bold">P19</text>
+                <text x="0" y="80" text-anchor="middle" fill="#c084fc" font-size="9" font-weight="bold">P19</text>
               </g>
 
               <!-- Resistor Pull-up 21 -->
-              <g transform="translate(145, 30)">
+              <g transform="translate(135, 30)">
                 <line x1="0" y1="0" x2="0" y2="15" stroke="#f43f5e" stroke-width="2"/>
                 <path d="M 0 15 L 6 19 L -6 27 L 6 35 L -6 43 L 0 47 L 0 65" fill="none" stroke="#f59e0b" stroke-width="2.2"/>
                 <text x="10" y="38" fill="#94a3b8" font-size="8">45kΩ</text>
-                <text x="-4" y="80" fill="#22c55e" font-size="9" font-weight="bold">P21</text>
+                <text x="0" y="80" text-anchor="middle" fill="#22c55e" font-size="9" font-weight="bold">P21</text>
               </g>
               
               <text x="95" y="138" fill="#64748b" font-size="8.5" text-anchor="middle">Entradas Digitais (Active LOW)</text>
@@ -772,11 +772,11 @@
             <circle cx="15" cy="35" r="3" fill="#cbd5e1"/>
             <circle cx="65" cy="65" r="3" fill="#cbd5e1"/>
 
-            <g id="mech-batente-wood" transform="translate(85, -15)">
+            <g transform="translate(85, -15)"><g id="mech-batente-wood" style="transform-box: fill-box; transform-origin: 50% 90%; transition: transform 0.18s ease-out;">
               <rect x="0" y="0" width="18" height="110" rx="3" fill="#8d5628" stroke="#4a290e"/>
               <text x="9" y="55" fill="#fde68a" font-size="9" font-weight="bold" text-anchor="middle" transform="rotate(90, 9, 55)">BATENTE</text>
               <circle cx="9" cy="95" r="4" fill="#334155"/>
-            </g>
+            </g></g>
 
             <rect x="0" y="10" width="120" height="90" fill="transparent" style="cursor: pointer;"/>
           </g>
@@ -945,9 +945,9 @@
           </div>
           <div class="shortcuts-bar">
             <span>Atalhos:</span>
-            <span class="key-badge">1 / A</span> Esq
-            <span class="key-badge">2 / D</span> Dir
-            <span class="key-badge">Espaço</span> Batente
+            <span class="key-badge">1 / A</span> Pedal esq
+            <span class="key-badge">2 / S</span> Batente
+            <span class="key-badge">3 / D</span> Pedal dir
             <span class="key-badge">T</span> Tafetá
           </div>
         </div>
@@ -1152,7 +1152,7 @@
         cardBatente.classList.add('pressed');
         badgeBatente.textContent = 'Fechado (LOW)';
         leverBatente.setAttribute('y2', '65');
-        mechBatente.style.transform = 'rotate(-12deg) translateX(-10px)';
+        mechBatente.style.transform = 'rotate(-6deg)';
         rowStatus21.className = 'pin-status-row active-green';
         volt21.textContent = '0.00 V [LOW]';
         volt21.className = 'val-volts low';
@@ -1399,10 +1399,10 @@
       if (key === '1' || key === 'a' || e.key === 'ArrowLeft') {
         e.preventDefault();
         setSensorState('pedal_esq', state.clickMode === 'toggle' ? !state.pedalEsq : true);
-      } else if (key === '2' || key === 'd' || e.key === 'ArrowRight') {
+      } else if (key === '3' || key === 'd' || e.key === 'ArrowRight') {
         e.preventDefault();
         setSensorState('pedal_dir', state.clickMode === 'toggle' ? !state.pedalDir : true);
-      } else if (key === ' ' || key === 'b' || key === 'arrowup') {
+      } else if (key === '2' || key === 's' || key === ' ' || key === 'b' || key === 'arrowup') {
         e.preventDefault();
         setSensorState('batente', state.clickMode === 'toggle' ? !state.batente : true);
       } else if (key === 't') {
@@ -1422,9 +1422,9 @@
       const key = e.key.toLowerCase();
       if (key === '1' || key === 'a' || e.key === 'ArrowLeft') {
         setSensorState('pedal_esq', false);
-      } else if (key === '2' || key === 'd' || e.key === 'ArrowRight') {
+      } else if (key === '3' || key === 'd' || e.key === 'ArrowRight') {
         setSensorState('pedal_dir', false);
-      } else if (key === ' ' || key === 'b' || key === 'arrowup') {
+      } else if (key === '2' || key === 's' || key === ' ' || key === 'b' || key === 'arrowup') {
         setSensorState('batente', false);
       }
     });

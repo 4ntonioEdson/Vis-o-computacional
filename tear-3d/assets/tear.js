@@ -733,62 +733,79 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'e' || e.key === 'E') setExplode(explodeGoal > .05 ? 0 : .8);
 });
 
-/* ---------- produção de tecido ----------
-   A simulação tece muito mais rápido que uma pessoa. Por isso o painel separa:
-   1) o que foi tecido na simulação (passadas ÷ passadas por cm);
-   2) quanto tempo esse mesmo pedaço levaria na vida real, com uma artesã e com um tear mecanizado;
-   3) a produção de uma jornada de trabalho em cada caso.
-   Os ritmos reais vêm de referências (ver parâmetros) e podem ser trocados pelo que o grupo medir na oficina. */
-const prod = {t:0, T0:T, ppc:2, man:30, autoDay:300, jh:8, upd:0};
+/* ---------- produção: comparação por tapete ----------
+   A unidade é o produto real da oficina: um tapete.
+   Artesã: medido na oficina (tapetes por jornada, com preparação e acabamento incluídos).
+   Máquina: capacidade anunciada pelo fabricante e capacidade real = anunciada × OEE.
+   A animação 3D é acelerada e só ilustra o ciclo; ela não entra na conta. */
+const prod = {t:0, T0:T, ppc:2, L:60, tpd:4, jh:8, tec:0, autoDay:300, oee:.65, upd:0, np:-1};
 const br = (v, d) => v.toFixed(d).replace('.', ',');
-const fmtLen = cm => { if (cm < 100) return br(cm, 1) + ' cm'; const m = cm/100; return br(m, m < 10 ? 2 : m < 100 ? 1 : 0) + ' m'; };
-const fmtClock = t => { const m = Math.floor(t/60), s = Math.floor(t%60); return String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0'); };
-function fmtDur(sec){
-  if (!isFinite(sec) || sec <= 0) return '–';
+const fmtLen = cm => { if (cm < 100) return br(cm, cm % 1 ? 1 : 0) + ' cm'; const m = cm/100; return br(m, m < 10 ? 1 : 0) + ' m'; };
+const fmtInt = n => Math.round(n).toLocaleString('pt-BR');
+function fmtDur(min){
+  if (!isFinite(min) || min <= 0) return '–';
+  const sec = min*60;
   if (sec < 60) return Math.max(1, Math.round(sec)) + ' s';
-  const min = sec/60; if (min < 60) return Math.round(min) + ' min';
+  if (min < 10){ const m = Math.floor(min), s = Math.round(sec - m*60); return s ? m + ' min ' + s + ' s' : m + ' min'; }
+  if (min < 60) return Math.round(min) + ' min';
   const h = Math.floor(min/60), m = Math.round(min - h*60); return h + ' h' + (m ? ' ' + m + ' min' : '');
 }
 function readProdParams(){
   const num = id => parseFloat(String($(id).value).replace(',', '.'));
-  const a = num('#p-ppc'), b = num('#p-man'), c = num('#p-auto'), d = num('#p-jh');
-  if (a > 0) prod.ppc = a; if (b > 0) prod.man = b; if (c > 0) prod.autoDay = c; if (d > 0) prod.jh = d;
-  renderProd();
+  const v = {ppc:num('#p-ppc'), L:num('#p-L'), tpd:num('#p-tpd'), jh:num('#p-jh'), autoDay:num('#p-auto'), oee:num('#p-oee')/100};
+  for (const k in v) if (v[k] > 0) prod[k] = Math.min(v[k], k === 'oee' ? 1 : Infinity);
+  const t = num('#p-tec'); prod.tec = t > 0 ? t : 0;
+  calcProd();
 }
-['#p-ppc','#p-man','#p-auto','#p-jh'].forEach(id => $(id).addEventListener('input', readProdParams));
-$('#p-reset').addEventListener('click', () => { prod.t = 0; prod.T0 = T; renderProd(); });
+['#p-ppc','#p-L','#p-tpd','#p-jh','#p-tec','#p-auto','#p-oee'].forEach(id => $(id).addEventListener('input', readProdParams));
+function calcProd(){
+  const P = prod, dayMin = P.jh*60;
+  const tMan = dayMin / P.tpd;                               // min por tapete, jornada completa
+  const nomDayCm = P.autoDay*100, realDayCm = nomDayCm*P.oee;
+  const tNom = P.L / (nomDayCm/dayMin), tReal = P.L / (realDayCm/dayMin);
+  const manDayCm = P.tpd*P.L;
+  $('#p-L1').textContent = fmtLen(P.L); $('#p-L2').textContent = fmtLen(P.L);
+  $('#p-tman').textContent = fmtDur(tMan); $('#p-sman').textContent = fmtDur(tMan);
+  $('#p-treal').textContent = fmtDur(tReal); $('#p-sreal').textContent = '≈ ' + fmtDur(tReal);
+  $('#p-tnom').textContent = fmtDur(tNom);
+  $('#p-oeev').textContent = Math.round(P.oee*100);
+  const pct = x => Math.max(1.2, Math.min(100, x/tMan*100)) + '%';
+  $('#p-bm').style.width = '100%'; $('#p-br').style.width = pct(tReal); $('#p-bn').style.width = pct(tNom);
+  const showTec = P.tec > 0;
+  $('#p-rowtec').hidden = $('#p-bartec').hidden = !showTec;
+  if (showTec){ $('#p-ttec').textContent = fmtDur(P.tec) + (P.tec < tMan ? ' (+ ' + fmtDur(tMan - P.tec) + ' de preparo e acabamento)' : ''); $('#p-bt').style.width = pct(P.tec); }
+  $('#p-jhv').textContent = br(P.jh, P.jh % 1 ? 1 : 0);
+  const tap = n => fmtInt(n) + (Math.round(n) === 1 ? ' tapete' : ' tapetes');
+  $('#p-dman').textContent = tap(manDayCm/P.L); $('#p-dmanm').textContent = fmtLen(manDayCm);
+  $('#p-dreal').textContent = tap(realDayCm/P.L); $('#p-drealm').textContent = fmtLen(realDayCm);
+  $('#p-dnom').textContent = tap(nomDayCm/P.L); $('#p-dnomm').textContent = fmtLen(nomDayCm);
+  $('#p-x').textContent = `Mesmo descontando as paradas, a máquina faz cerca de ${fmtInt(realDayCm/manDayCm)} vezes mais tapete por jornada. O tear de pedal compensa no tapete sob medida, nas cores escolhidas e no aproveitamento de retalho.`;
+}
+function renderProd(){                                          // só o contador da animação muda com o tempo
+  const np = Math.floor(Math.max(0, T - prod.T0));
+  if (np !== prod.np){ prod.np = np; $('#p-picks').textContent = np; $('#p-pl').textContent = np === 1 ? 'passada' : 'passadas'; }
+}
 const prodEl = $('#prod');
 function setProd(on){ prodEl.classList.toggle('off', !on); $('#prod-btn').setAttribute('aria-pressed', on); }
-function setProdMin(min){ prodEl.classList.toggle('min', min); const b = $('#prod-min'); b.textContent = min ? '+' : '–'; b.setAttribute('aria-label', min ? 'Expandir produção' : 'Minimizar produção'); }
-$('#prod-btn').addEventListener('click', () => { const on = prodEl.classList.contains('off'); setProd(on); if (on) setProdMin(false); });
+function setProdOpen(open){ prodEl.classList.toggle('open', open); const b = $('#p-more'); b.setAttribute('aria-expanded', open); b.textContent = open ? 'Fechar detalhes' : 'Detalhes'; }
+$('#prod-btn').addEventListener('click', () => setProd(prodEl.classList.contains('off')));
 $('#prod-close').addEventListener('click', () => setProd(false));
-$('#prod-min').addEventListener('click', () => setProdMin(!prodEl.classList.contains('min')));
-$('#p-mini').addEventListener('click', () => setProdMin(false));
-function renderProd(){
-  const picks = Math.max(0, T - prod.T0), cm = picks / prod.ppc;
-  const autoCmH = prod.autoDay*100 / prod.jh;                 // cm por hora do mecanizado
-  const tMan = cm / prod.man * 3600, tAuto = cm / autoCmH * 3600;   // segundos
-  $('#p-len').textContent = fmtLen(cm); $('#p-mini').textContent = fmtLen(cm);
-  $('#p-time').textContent = fmtClock(prod.t);
-  const np = Math.floor(picks); $('#p-picks').textContent = np; $('#p-pl').textContent = np === 1 ? 'passada' : 'passadas';
-  $('#p-tman').textContent = cm > 0.05 ? fmtDur(tMan) : '–';
-  $('#p-tauto').textContent = cm > 0.05 ? fmtDur(tAuto) : '–';
-  $('#p-bm').style.width = cm > 0.05 ? '100%' : '0';
-  $('#p-ba').style.width = cm > 0.05 ? Math.max(1.5, tAuto/tMan*100) + '%' : '0';
-  const dMan = prod.man*prod.jh, dAuto = prod.autoDay*100;
-  $('#p-jhv').textContent = br(prod.jh, prod.jh % 1 ? 1 : 0);
-  $('#p-dman').textContent = fmtLen(dMan); $('#p-dauto').textContent = fmtLen(dAuto);
-  $('#p-x').textContent = `A máquina faz cerca de ${Math.round(dAuto/dMan)} vezes mais tapete no mesmo tempo.`;
-  const isHw = window.loomHardware && window.loomHardware.hardwareActive;
-  prodEl.classList.toggle('paused', !playing && !isHw);
-  if (isHw) {
-    $('#p-state').textContent = 'Modo Manual (ESP32)';
-  } else {
-    $('#p-state').textContent = playing ? 'Tear ligado' : 'Tear pausado';
-  }
-}
-readProdParams();
+$('#p-more').addEventListener('click', () => setProdOpen(!prodEl.classList.contains('open')));
+readProdParams(); renderProd(); setProdOpen(false);
 if (window.innerWidth < 900) setProd(false);
+
+/* ---------- modo leve (ligado junto com a câmera) ----------
+   A detecção de mãos e o 3D disputam a mesma placa de vídeo. Com a câmera ligada:
+   resolução 1×, sem sombras e o 3D desenhado a ~30 quadros por segundo. */
+let lite = false;
+function setLite(on){
+  if (on === lite) return; lite = on;
+  renderer.setPixelRatio(on ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(view.clientWidth, view.clientHeight, false);
+  renderer.shadowMap.enabled = !on; sun.castShadow = !on;
+  scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.needsUpdate = true; }); });
+}
+Object.assign(window.loomAPI, { setLite, collapseProd(){ setProdOpen(false); } });
 window.addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('input, textarea, select')) return;
   if (e.key === 'p' || e.key === 'P') $('#prod-btn').click();
@@ -815,8 +832,11 @@ if (IS_MOBILE_PAGE) ctl.r = 400; else if (view.clientWidth < 600) ctl.r = 520;
 const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 if (reduce){ playing = false; $('#play').textContent = 'Tecer'; }
 let last = performance.now();
+let lastFrame = 0;
 function loop(now){
   requestAnimationFrame(loop);
+  if (lite && now - lastFrame < 30) return;      // ~30 quadros por segundo com a câmera ligada
+  lastFrame = now;
   const dt = Math.min(.05, (now - last)/1000); last = now;
   const k = 1 - Math.exp(-dt*6);
   if (tween) stepTween(dt);
