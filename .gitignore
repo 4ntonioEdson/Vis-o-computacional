@@ -1,0 +1,7 @@
+# Ambiente virtual Python
+bridge/.venv/
+__pycache__/
+*.py[cod]
+
+# Subprojeto com repositório Git próprio
+Vis-o-computacional/
