@@ -38,6 +38,10 @@
     expectedAction: 'pedal_esq'
   };
 
+  // Interceptor opcional (usado pelo modo TearHero para consumir eventos de sensores sem duplicar conexões)
+  let inputInterceptor = null;
+  let savedGuide = { text: 'Clique nos botões ou use 1, 2, 3 para simular', color: '#f39c12' };
+
   // Criação do painel HUD no canto inferior direito
   function createHardwareHUD() {
     if (document.getElementById('hw-status-badge')) return;
@@ -236,18 +240,30 @@
     }
 
     if (autoBtn) {
-      const isManual = Boolean(window.loomHardware && window.loomHardware.hardwareActive);
+      const isManual = Boolean(window.loomHardware && window.loomHardware.hardwareActive) && !inputInterceptor;
       autoBtn.style.display = isManual ? 'inline-block' : 'none';
     }
 
-    const setLed = (id, active, isExpected) => {
+    const heroColors = {
+      pedal_esq: { bg: '#3498db', border: '#74c0fc' },
+      batente:   { bg: '#2ecc71', border: '#69f0ae' },
+      pedal_dir: { bg: '#f39c12', border: '#ffd166' }
+    };
+
+    const setLed = (id, active, isExpected, sensorKey) => {
       const el = document.getElementById(id);
       if (!el) return;
       if (active) {
-        el.style.background = '#3498db';
-        el.style.borderColor = '#5dade2';
+        const col = inputInterceptor && heroColors[sensorKey] ? heroColors[sensorKey] : { bg: '#3498db', border: '#5dade2' };
+        el.style.background = col.bg;
+        el.style.borderColor = col.border;
         el.style.color = '#ffffff';
         el.style.transform = 'translateY(1px)';
+      } else if (inputInterceptor && heroColors[sensorKey]) {
+        el.style.background = 'rgba(255,255,255,0.08)';
+        el.style.borderColor = heroColors[sensorKey].bg + '88';
+        el.style.color = '#f0f3f6';
+        el.style.transform = 'none';
       } else {
         el.style.background = isExpected ? 'rgba(243, 156, 18, 0.16)' : 'rgba(255,255,255,0.08)';
         el.style.borderColor = isExpected ? 'rgba(243, 156, 18, 0.65)' : 'rgba(255,255,255,0.12)';
@@ -257,9 +273,9 @@
     };
 
     const exp = hwState.expectedAction;
-    setLed('hw-led-pedal-esq', hwState.pedal_esq, exp === 'pedal_esq');
-    setLed('hw-led-batente', hwState.batente, exp === 'batente_1' || exp === 'batente_2');
-    setLed('hw-led-pedal-dir', hwState.pedal_dir, exp === 'pedal_dir');
+    setLed('hw-led-pedal-esq', hwState.pedal_esq, exp === 'pedal_esq', 'pedal_esq');
+    setLed('hw-led-batente', hwState.batente, exp === 'batente_1' || exp === 'batente_2', 'batente');
+    setLed('hw-led-pedal-dir', hwState.pedal_dir, exp === 'pedal_dir', 'pedal_dir');
   }
 
   function setGuideText(msg, color = '#f39c12') {
@@ -312,6 +328,25 @@
     if (sensor === 'pedal_dir') hwState.pedal_dir = isPressed;
     if (sensor === 'batente')   hwState.batente = isPressed;
     updateHUD();
+
+    // Se houver um interceptor ativo (ex.: TearHero), encaminha o evento sem alterar a máquina de estados manual
+    if (typeof inputInterceptor === 'function') {
+      if (animFrameId) {
+        cancelAnimationFrame(animFrameId);
+        animFrameId = null;
+      }
+      try {
+        inputInterceptor({
+          sensor,
+          action,
+          timestamp: performance.now(),
+          state: { ...hwState }
+        });
+      } catch (err) {
+        console.error('[TEAR HARDWARE INTERCEPTOR]', err);
+      }
+      return;
+    }
 
     if (!isPressed) return; // Apenas atua no acionamento (press)
 
@@ -593,6 +628,42 @@
     });
   }
 
+  // API pública do barramento de entrada (usada pelo TearHero e extensões futuras)
+  window.loomHardwareInput = {
+    setInterceptor(fn) {
+      const guide = document.getElementById('hw-guide');
+      if (typeof fn === 'function') {
+        if (!inputInterceptor && guide) {
+          savedGuide = { text: guide.textContent, color: guide.style.color || '#f39c12' };
+        }
+        inputInterceptor = fn;
+        if (animFrameId) {
+          cancelAnimationFrame(animFrameId);
+          animFrameId = null;
+        }
+      } else {
+        inputInterceptor = null;
+        if (guide && savedGuide) {
+          guide.textContent = savedGuide.text;
+          guide.style.color = savedGuide.color;
+        }
+      }
+      updateHUD();
+    },
+    getInterceptor() {
+      return inputInterceptor;
+    },
+    getState() {
+      return { ...hwState };
+    },
+    setGuide(msg, color = '#74c0fc') {
+      setGuideText(msg, color);
+    },
+    emit(sensor, action) {
+      handleHardwareEvent({ sensor, action });
+    }
+  };
+
   function init() {
     createHardwareHUD();
     updateHUD();
@@ -600,9 +671,18 @@
     connectWebSocket();
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
+  let hwInitialized = false;
+  function safeInit() {
+    if (hwInitialized || !document.body) return;
+    hwInitialized = true;
     init();
+  }
+
+  if (document.body) {
+    safeInit();
+  } else if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', safeInit);
+  } else {
+    safeInit();
   }
 })();
