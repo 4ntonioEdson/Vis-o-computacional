@@ -1084,4 +1084,24 @@ body.hero-on .topbar {
     width: 100%;
     min-width: 0;
   }
+  /* celular: a barra do jogo quebra em duas linhas para Pausar e Sair ficarem sempre visíveis */
+  .th-topbar {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  .th-context-chip {
+    display: none;
+  }
+  .th-top-actions {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .th-top-btn {
+    padding: 6px 9px;
+    font-size: 12.5px;
+  }
 }

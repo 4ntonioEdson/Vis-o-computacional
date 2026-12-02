@@ -439,8 +439,8 @@ function highlight(){
     $('#info-group').textContent = p.g; $('#info-name').textContent = p.n;
     $('#info-o').textContent = p.o; $('#info-f').textContent = p.f; $('#info-c').textContent = p.c;
     $('#info-count').textContent = `${TOUR.indexOf(selected)+1} de ${TOUR.length}`;
-    info.classList.add('show'); info.scrollTop = 0;
-  } else info.classList.remove('show');
+    info.classList.add('show'); info.scrollTop = 0; document.body.classList.add('info-on');
+  } else { info.classList.remove('show'); document.body.classList.remove('info-on'); }
   if (window.TEAR_ON_SELECT) window.TEAR_ON_SELECT(selected);
 }
 function applyFade(v){
@@ -614,18 +614,33 @@ window.TEAR = { PARTS, TOUR, GROUPS, setSel: k => setSel(k), get selected(){ ret
 
 /* ---------- API para o controle por gestos ---------- */
 window.loomAPI = {
-  orbit(dth, dph){ tween = null; lastInput = performance.now(); ctl.theta -= dth; ctl.phi = clamp(ctl.phi - dph, .12, 1.52); },
-  zoom(f){ tween = null; lastInput = performance.now(); ctl.r = clamp(ctl.r*f, 120, 900); },
+  // durante o TearHero os gestos não mexem na câmera nem selecionam peças
+  orbit(dth, dph){ if (heroMode) return; tween = null; lastInput = performance.now(); ctl.theta -= dth; ctl.phi = clamp(ctl.phi - dph, .12, 1.52); },
+  zoom(f){ if (heroMode) return; tween = null; lastInput = performance.now(); ctl.r = clamp(ctl.r*f, 120, 900); },
   partAt(nx, ny){
+    if (heroMode) return null;
     ray.setFromCamera(new THREE.Vector2(nx*2-1, -ny*2+1), camera);
     const hit = ray.intersectObject(loom, true).find(h => h.object.userData.part && vis[h.object.userData.part]);
     return hit ? hit.object.userData.part : null;
   },
-  select(k){ lastInput = performance.now(); if (k) select(k); else setSel(null); },
+  select(k){ if (heroMode) return; lastInput = performance.now(); if (k) select(k); else setSel(null); },
   name(k){ return PARTS[k] ? PARTS[k].n : ''; }
 };
 
 /* ---------- API para controle por hardware físico (ESP32) e TearHero ---------- */
+// Dá a uma malha um material só dela (para piscar um pedal sem acender o outro) e registra a cópia
+// junto da peça, para a seleção e o esmaecimento continuarem valendo para ela.
+function ownMaterial(mesh){
+  if (!mesh.userData.ownMat){
+    const part = mesh.userData.part;
+    const c = mesh.material.clone();
+    if (part) (partMats[part] = partMats[part] || []).push(c);
+    mesh.material = c;
+    mesh.userData.ownMat = true;
+  }
+  return mesh.material;
+}
+
 function parseHexColor(colorHex, fallback){
   if (typeof colorHex === 'number') return colorHex;
   if (typeof colorHex === 'string'){
@@ -656,10 +671,7 @@ window.loomHardware = {
     if (dyn.treadles && dyn.treadles[index]){
       const mesh = dyn.treadles[index].children[0];
       if (mesh && mesh.material){
-        if (!mesh.userData.origMat) {
-          mesh.userData.origMat = mesh.material;
-          mesh.material = mesh.material.clone();
-        }
+        ownMaterial(mesh);
         const timerKey = index === 0 ? 'pedal0' : 'pedal1';
         if (heroFlashTimers[timerKey]) clearTimeout(heroFlashTimers[timerKey]);
         mesh.material.emissive.setHex(parseHexColor(colorHex, index === 0 ? 0x3498db : 0xf39c12));
@@ -681,10 +693,7 @@ window.loomHardware = {
       const em = typeof intensity === 'number' ? intensity : 0.8;
       dyn.beater.traverse(child => {
         if (child.isMesh && child.material){
-          if (!child.userData.origMat) {
-            child.userData.origMat = child.material;
-            child.material = child.material.clone();
-          }
+          ownMaterial(child);
           child.material.emissive.setHex(col);
           child.material.emissiveIntensity = em;
         }
@@ -920,10 +929,7 @@ function calcProd(){
   $('#p-dnom').textContent = tap(nomDayCm/P.L); $('#p-dnomm').textContent = fmtLen(nomDayCm);
   $('#p-x').textContent = `Mesmo descontando as paradas, a máquina faz cerca de ${fmtInt(realDayCm/manDayCm)} vezes mais tapete por jornada. O tear de pedal compensa no tapete sob medida, nas cores escolhidas e no aproveitamento de retalho.`;
 }
-function renderProd(){                                          // só o contador da animação muda com o tempo
-  const np = Math.floor(Math.max(0, T - prod.T0));
-  if (np !== prod.np){ prod.np = np; $('#p-picks').textContent = np; $('#p-pl').textContent = np === 1 ? 'passada' : 'passadas'; }
-}
+function renderProd(){}                                          // a conta é por tapete e não depende da animação; mantida para o controle por hardware
 const prodEl = $('#prod');
 function setProd(on){ prodEl.classList.toggle('off', !on); $('#prod-btn').setAttribute('aria-pressed', on); }
 function setProdOpen(open){ prodEl.classList.toggle('open', open); const b = $('#p-more'); b.setAttribute('aria-expanded', open); b.textContent = open ? 'Fechar detalhes' : 'Detalhes'; }

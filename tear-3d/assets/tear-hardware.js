@@ -528,7 +528,7 @@
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target && e.target.closest && e.target.closest('input, textarea, select')) return;
 
-      const sensor = KEY_TO_SENSOR[e.key.toLowerCase()];
+      const sensor = KEY_TO_SENSOR[(e.key || '').toLowerCase()];
       if (!sensor) return;
 
       e.preventDefault();
@@ -536,7 +536,7 @@
     });
 
     window.addEventListener('keyup', (e) => {
-      const sensor = KEY_TO_SENSOR[e.key.toLowerCase()];
+      const sensor = KEY_TO_SENSOR[(e.key || '').toLowerCase()];
       if (!sensor) return;
       handleHardwareEvent({ sensor, action: 'release' });
     });

@@ -10,6 +10,7 @@
   const start = $('#start'), card = $('#start-card'), acct = $('#acct');
   let pendente = null;            // resultado esperando login para ser salvo
   let depoisDeEntrar = null;      // ação a executar depois do login
+  let rodada = 0;                 // evita que um salvamento lento sobrescreva o resultado de uma partida mais nova
 
   const COMO = `<div class="rules"><b>TearHero:</b> as notas descem em três trilhas, uma para cada parte do tear:
     <b>pedal esquerdo</b>, <b>batente</b> e <b>pedal direito</b>. Acione na hora certa, pelos pedais do ESP32 ou pelas teclas
@@ -65,7 +66,7 @@
         b.disabled = true; b.textContent = 'Entrando…'; err.textContent = '';
         try {
           await Conta.entrar(v); renderAcct();
-          const next = depoisDeEntrar; depoisDeEntrar = null;
+          const next = depoisDeEntrar || (pendente ? () => salvar(pendente) : null); depoisDeEntrar = null;
           if (next) { closeStart(); next(); } else openStart();
         } catch (x) { err.textContent = x.message; b.disabled = false; b.textContent = 'Entrar'; }
       });
@@ -93,31 +94,39 @@
     return m === 'serial' ? 'usb' : m === 'ws' ? 'bridge' : 'virtual';
   }
 
-  function slot(html) { const el = $('#th-rank-save'); if (el) el.innerHTML = html; return el; }
+  function slot(html, r) { if (r && r.rodada !== rodada) return null; const el = $('#th-rank-save'); if (el) el.innerHTML = html; return el; }
 
   async function salvar(r) {
     const j = Conta.atual();
     if (!j) {
       pendente = r;
-      const el = slot(`<span>Quer este resultado no ranking?</span><button type="button" class="th-btn-secondary" id="th-rank-login">Entrar com meu ID</button>`);
+      const el = slot(`<span>Quer este resultado no ranking?</span><button type="button" class="th-btn-secondary" id="th-rank-login">Entrar com meu ID</button>`, r);
       const b = el && el.querySelector('#th-rank-login');
       if (b) b.addEventListener('click', () => { depoisDeEntrar = () => salvar(pendente); openStart(); });
       return;
     }
     pendente = null;
-    slot(`<span>Salvando no ranking como <b>${esc(j.id)}</b>…</span>`);
+    slot(`<span>Salvando no ranking como <b>${esc(j.id)}</b>…</span>`, r);
     try {
       const res = await Conta.registrar(r);
       const recorde = res.melhor === res.pontos;
       slot(`<span>${recorde ? '<b>Novo recorde pessoal!</b> ' : ''}${esc(primeiroNome(j.nome))}, você está em <b>${res.posicao}º de ${res.total}</b> no nível ${esc(r.nivel)}${recorde ? '' : ` (seu melhor: ${fmt(res.melhor)})`}.</span>
-        <a class="th-btn-secondary" href="ranking.html?nivel=${encodeURIComponent(r.dificuldade)}">Ver ranking</a>`);
+        <a class="th-btn-secondary" href="ranking.html?nivel=${encodeURIComponent(r.dificuldade)}">Ver ranking</a>`, r);
     } catch (x) {
-      const el = slot(`<span>Não foi possível salvar: ${esc(x.message)}</span><button type="button" class="th-btn-secondary" id="th-rank-retry">Tentar de novo</button>`);
+      const el = slot(`<span>Não foi possível salvar: ${esc(x.message)}</span><button type="button" class="th-btn-secondary" id="th-rank-retry">Tentar de novo</button>`, r);
       const b = el && el.querySelector('#th-rank-retry');
       if (b) b.addEventListener('click', () => salvar(r));
     }
   }
-  window.addEventListener('tearhero:fim', e => salvar(Object.assign({ modo: modoAtual() }, e.detail)));
+  window.addEventListener('tearhero:fim', e => { rodada++; salvar(Object.assign({ modo: modoAtual(), rodada }, e.detail)); });
+
+  // Cadastro feito em outra aba: a conta aparece aqui também (e salva o resultado que estava esperando)
+  window.addEventListener('storage', e => {
+    if (e.key !== 'tear.jogador') return;
+    renderAcct();
+    if (Conta.atual() && pendente) { closeStart(); salvar(pendente); }
+    else if (!start.hidden) openStart();
+  });
 
   /* ---------- início ---------- */
   const mb = $('#menu-desafio');

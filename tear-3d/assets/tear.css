@@ -51,7 +51,7 @@ h1{margin:0; font-weight:700; font-size:34px; line-height:1; letter-spacing:-.02
 .seg button[aria-pressed="true"], body.cam-on #cam-btn2{background:var(--accent); color:#fff}
 
 /* cartão da peça */
-.info{position:absolute; left:20px; top:112px; width:390px; max-height:calc(100% - 112px - 104px); overflow:auto;
+.info{position:absolute; left:20px; top:164px; width:390px; max-height:calc(100% - 164px - 104px); overflow:auto;
   padding:18px 20px 16px; z-index:3; opacity:0; visibility:hidden; transform:translateX(-18px);
   transition:opacity .35s var(--ease), transform .45s var(--ease), visibility 0s linear .45s}
 .info.show{opacity:1; visibility:visible; transform:none; transition:opacity .35s var(--ease), transform .45s var(--ease)}
@@ -158,7 +158,7 @@ input[type=range]{width:100%}
 .pb-more{margin-left:auto; border:1px solid var(--line); background:transparent; padding:6px 12px; border-radius:9px; cursor:pointer; font-size:13px}
 .pb-more:hover, #prod.open .pb-more{background:var(--accent-soft)}
 #prod .pbar .x{margin-left:0}
-.pbody{display:none; padding:4px 18px 14px; max-height:min(62vh, calc(100vh - 260px)); overflow:auto; border-bottom:1px solid var(--line)}
+.pbody{display:none; padding:4px 18px 14px; max-height:min(62vh, calc(100vh - 330px)); overflow:auto; border-bottom:1px solid var(--line)}
 #prod.open .pbody{display:block}
 .ph{margin:14px 0 4px; font-size:12.5px; font-weight:700; color:var(--accent)}
 .cmp-row{display:flex; justify-content:space-between; align-items:baseline; gap:10px; font-size:13.5px; margin-top:9px}
@@ -381,4 +381,9 @@ table.rk .sub2{display:block; font-size:12px; color:var(--muted)}
 /* entre 901 e 1480 px a barra do ciclo abre espaço à direita para o controle dos pedais; o painel de produção acompanha */
 @media (min-width:901px) and (max-width:1480px){
   #prod{left:calc((100% - 310px - var(--pw))/2); width:min(560px, calc(100% - 350px - var(--pw)))}
+}
+
+/* celular: com o cartão da peça aberto, o controle dos pedais e o aviso de versão para celular saem da frente */
+@media (max-width:900px){
+  body.info-on #hw-status-badge, body.info-on #mbanner{opacity:0; visibility:hidden; pointer-events:none}
 }

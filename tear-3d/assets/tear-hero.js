@@ -1200,6 +1200,8 @@
   function onHeroKeyDown(e) {
     if (state === 'IDLE') return;
     if (e.target && e.target.closest && e.target.closest('input, textarea, select')) return;
+    // Enter/Espaço num botão ou link com foco aciona o próprio botão, não o atalho do jogo
+    if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.closest && e.target.closest('button, a')) return;
 
     if (e.key === 'Escape') {
       e.preventDefault();
