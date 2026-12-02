@@ -140,6 +140,49 @@ function woodTex(){
   for (let i=0;i<5;i++){ g.fillStyle='rgba(60,30,10,.18)'; g.beginPath(); g.ellipse(Math.random()*64, Math.random()*512, 3, 9, 0, 0, Math.PI*2); g.fill(); }
   return tex(c);
 }
+/* ---------- estilo do modelo: protótipo SENAI (chapa azul) ou tear tradicional (madeira) ---------- */
+let ESTILO = 'senai';
+try { if (localStorage.getItem('tear.estilo') === 'madeira') ESTILO = 'madeira'; } catch (_) {}
+const SENAI_BLUE = 0x2747b4;
+// Chapa lateral: azul com furos de parafuso nas bordas; o "SENAI" é vazado pelo alphaMap
+function panelTextures(){
+  const w = 512, h = 736;
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0,0,w,h); gr.addColorStop(0,'#2d4fc0'); gr.addColorStop(.5,'#2645b0'); gr.addColorStop(1,'#203c9c');
+  g.fillStyle = gr; g.fillRect(0,0,w,h);
+  for (let i=0;i<900;i++){ g.fillStyle = `rgba(255,255,255,${Math.random()*0.035})`; g.fillRect(Math.random()*w, Math.random()*h, 1+Math.random()*3, 1); }
+  const bolt = (x,y) => { g.fillStyle='#14204d'; g.beginPath(); g.arc(x,y,7,0,7); g.fill(); g.fillStyle='#c9ced6'; g.beginPath(); g.arc(x,y,5,0,7); g.fill(); g.fillStyle='rgba(0,0,0,.25)'; g.fillRect(x-4,y-.8,8,1.6); };
+  for (let y=40; y<h-20; y+=56){ bolt(18,y); bolt(w-18,y); }
+  const a = document.createElement('canvas'); a.width = w; a.height = h; const ga = a.getContext('2d');
+  ga.fillStyle = '#fff'; ga.fillRect(0,0,w,h);
+  ga.fillStyle = '#000'; ga.textAlign = 'center'; ga.textBaseline = 'middle';
+  ga.font = '900 112px Arial Black, Arial, sans-serif';
+  'SENAI'.split('').forEach((ch, i) => ga.fillText(ch, w*0.5, h*0.2 + i*h*0.135));
+  const map = new THREE.CanvasTexture(c); map.encoding = THREE.sRGBEncoding; map.anisotropy = 4;
+  const alpha = new THREE.CanvasTexture(a);
+  return { map, alpha };
+}
+const PARTS_SENAI = {
+  estrutura:'Duas chapas laterais de aço pintadas de azul, com "SENAI" vazado, unidas por travessas e perfis aparafusados. É o protótipo que o grupo montou para simular o tear.',
+  castelo:'Perfis em U de chapa dobrada no alto do tear, de uma chapa lateral à outra.',
+  batente:'Braços pretos articulados embaixo, com um rolo preto no alto que serve de pegador, e o pente de lâminas finas por onde passam os fios do urdume.',
+  pedais:'Duas chapas azuis presas a um eixo de aço. O apoio do eixo fica na frente, fora da estrutura.',
+  encosto:'Tubo preto horizontal no alto da parte de trás.',
+  peito:'Tubo preto horizontal na frente, do lado de quem tece.',
+  rolo_urdume:'Cilindro preto na parte de trás, onde fica enrolado o urdume.',
+  rolo_tecido:'Cilindro preto na frente, abaixo do peitoral.',
+  tiras:{o:'Retalhos de tecido cortados em tiras longas e enrolados em novelos.', c:'Os novelos ficam ao lado do tear para trocar de cor rápido. É isso que dá ao tapete as listras e reaproveita tecido que seria descartado.'}
+};
+const PARTS_ORIG = {};
+function applyPartTexts(){
+  for (const k in PARTS_SENAI){
+    const ov = typeof PARTS_SENAI[k] === 'string' ? { o: PARTS_SENAI[k] } : PARTS_SENAI[k];
+    if (!(k in PARTS_ORIG)) PARTS_ORIG[k] = { o: PARTS[k].o, f: PARTS[k].f, c: PARTS[k].c };
+    Object.assign(PARTS[k], PARTS_ORIG[k], ESTILO === 'senai' ? ov : {});
+  }
+}
+applyPartTexts();
+
 const PICKS_PER_TILE = 85, TILE_LEN = 60;
 function clothCanvas(){
   const c = document.createElement('canvas'); c.width = 256; c.height = PICKS_PER_TILE*6; const g = c.getContext('2d');
@@ -228,11 +271,50 @@ function build(){
   const n = Math.max(24, Math.round(L*0.8));
   geo = {W,D,H,L,s,xo,zf,zb,zc,hP,rb,yb,yw,pivotZ,th0,th1,zF,zh,n,zr,zcr};
 
+  const SEN = ESTILO === 'senai';
+  // materiais de cada estilo
+  const metal = (part, color, rough) => M(part, {color, roughness: rough == null ? .42 : rough, metalness:.35});
+  const blue  = part => metal(part, SENAI_BLUE);
+  const black = part => metal(part, 0x1c1e22, .5);
+  const steel = part => M(part, {color:0xa4acb4, roughness:.3, metalness:.8});
+  const pick  = (part, woodOpts) => SEN ? blue(part) : M(part, woodOpts || {map:TX.wood, roughness:.85});
+
   const wood  = M('estrutura', {map:TX.wood, roughness:.85});
   const pad   = M('estrutura', {color:0xeeeeea, roughness:.6});
 
   /* estrutura */
-  for (const sx of [-1,1]){
+  if (SEN){
+    // chapas laterais com SENAI vazado + dobras nas bordas
+    if (!TX.panel) TX.panel = panelTextures();
+    const pm = M('estrutura', {color:0xffffff, map:TX.panel.map, alphaMap:TX.panel.alpha, alphaTest:.5, side:THREE.DoubleSide, roughness:.42, metalness:.35});
+    const pdepth = new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking, alphaMap:TX.panel.alpha, alphaTest:.5});
+    const bl = blue('estrutura');
+    const ph = H - 4, pd = D - 6;
+    for (const sx of [-1,1]){
+      const pl = new THREE.Mesh(new THREE.PlaneGeometry(pd, ph), pm);
+      pl.rotation.y = sx * Math.PI/2; pl.position.set(sx*(xo+s/2), ph/2, 0);
+      pl.customDepthMaterial = pdepth; tag(pl, 'estrutura');
+      const ix = sx*(xo+s/2) - sx*2;                      // dobras viradas para dentro
+      box('estrutura', 4, ph, .8, ix, ph/2,  pd/2, bl);
+      box('estrutura', 4, ph, .8, ix, ph/2, -pd/2, bl);
+      box('estrutura', 4, .8, pd, ix, ph, 0, bl);
+      box('estrutura', 4, .8, pd, ix, .4, 0, bl);
+      box('estrutura', 3, 3, pd-8, sx*(xo-1), hP-14, 0, bl);   // reforço interno
+    }
+    // travessas de baixo (perfil em U) e travessa do meio
+    for (const z of [pd/2-4, -pd/2+4]){
+      box('estrutura', 2*xo+s-8, .8, 8, 0, 1.2, z, bl);
+      box('estrutura', 2*xo+s-8, 4, .8, 0, 3, z+3.6, bl);
+      box('estrutura', 2*xo+s-8, 4, .8, 0, 3, z-3.6, bl);
+    }
+    box('estrutura', 2*xo+s-8, 3.5, 3.5, 0, 18, zb+6, bl);
+    // perfis em U de cima, na frente e atrás
+    for (const z of [pd/2-6, -pd/2+6]){
+      box('estrutura', 2*xo+s-8, .8, 10, 0, ph-.4, z, bl);
+      box('estrutura', 2*xo+s-8, 5, .8, 0, ph-3, z+4.6, bl);
+      box('estrutura', 2*xo+s-8, 5, .8, 0, ph-3, z-4.6, bl);
+    }
+  } else for (const sx of [-1,1]){
     box('estrutura', s,hP,s, sx*xo,hP/2,zf, wood);
     box('estrutura', s,hP,s, sx*xo,hP/2,zb, wood);
     box('estrutura', s,H,s,  sx*xo,H/2,zc, wood);
@@ -241,18 +323,28 @@ function build(){
     strut('estrutura', V(sx*xo,H-45,zc), V(sx*xo,hP-14,zb+22), s*.8, wood);
     for (const z of [zf,zb,zc]) box('estrutura', s+2,1.2,s+2, sx*xo,.6,z, pad);
   }
-  box('estrutura', 2*xo-s, s, s*.9, 0,18,zf, wood);
-  box('estrutura', 2*xo-s, s, s*.9, 0,18,zb, wood);
+  if (!SEN){
+    box('estrutura', 2*xo-s, s, s*.9, 0,18,zf, wood);
+    box('estrutura', 2*xo-s, s, s*.9, 0,18,zb, wood);
+  }
 
   /* castelo */
-  const woodC = M('castelo', {map:TX.wood, roughness:.85});
-  const leather = M('castelo', {color:0xc38a5a, roughness:.7});
-  box('castelo', W+14, s*.9, s, 0, H-3, zc, woodC);
-  box('castelo', 2*xo-s, s*.9, s*.8, 0, H-22, zc, woodC);
+  const woodC = pick('castelo');
+  const leather = SEN ? black('castelo') : M('castelo', {color:0xc38a5a, roughness:.7});
+  if (SEN){
+    // perfil em U no alto, apoiado nas chapas laterais
+    box('castelo', 2*xo+s, .8, 10, 0, H-4, zc, woodC);
+    box('castelo', 2*xo+s, 6, .8, 0, H-7, zc+4.6, woodC);
+    box('castelo', 2*xo+s, 6, .8, 0, H-7, zc-4.6, woodC);
+    box('castelo', 2*xo-s, 3, 3, 0, H-22, zc, woodC);
+  } else {
+    box('castelo', W+14, s*.9, s, 0, H-3, zc, woodC);
+    box('castelo', 2*xo-s, s*.9, s*.8, 0, H-22, zc, woodC);
+  }
   for (const x of [-L*.28, 0, L*.28]) box('castelo', 4, 22, s+2, x, H-11, zc, leather);
 
   /* quadros de liços */
-  const woodQ = M('quadros', {map:TX.wood, roughness:.85});
+  const woodQ = SEN ? metal('quadros', 0x5f6872, .4) : M('quadros', {map:TX.wood, roughness:.85});
   const hedMat = M('quadros', {color:0xe8dcc0}, 'line');
   dyn.shafts = [];
   [-3, 3].forEach((dz, k) => {
@@ -271,13 +363,17 @@ function build(){
   dyn.cords = lines('cordoes', 12, M('cordoes', {color:0x2f6fb3}, 'line'));
 
   /* batente */
-  const woodB = M('batente', {map:TX.wood, roughness:.85});
+  const woodB = SEN ? black('batente') : M('batente', {map:TX.wood, roughness:.85});
   const reedMat = M('batente', {color:0x5b6166}, 'line');
   const pv = new THREE.Group(); pv.position.set(0, pivotY, pivotZ); G.batente.add(pv); dyn.beater = pv;
-  cylX('batente', 1.6, 2*xo-s, 0,0,0, woodB, pv, 16);
-  for (const sx of [-1,1]) box('batente', 3, reedR+10, 4, sx*(L/2+7), (reedR+10)/2, 0, woodB, pv);
+  cylX('batente', 1.6, 2*xo-s, 0,0,0, SEN ? steel('batente') : woodB, pv, 16);
+  for (const sx of [-1,1]) box('batente', 3, reedR+10, SEN ? 2 : 4, sx*(L/2+7), (reedR+10)/2, 0, woodB, pv);
   box('batente', L+16, 4, 6, 0, reedR-12, 0, woodB, pv);
-  box('batente', L+20, 5, 5, 0, reedR+10, 0, woodB, pv);
+  if (SEN){
+    // rolo preto no alto, mais largo que os braços, com tampas nas pontas
+    cylX('batente', 3.2, L+26, 0, reedR+11, 0, woodB, pv, 24);
+    for (const sx of [-1,1]) cylX('batente', 3.8, 1.4, sx*(L/2+13), reedR+11, 0, woodB, pv, 24);
+  } else box('batente', L+20, 5, 5, 0, reedR+10, 0, woodB, pv);
   const dents = lines('batente', (n+1)*2, reedMat, pv); const da = dents.geometry.attributes.position.array;
   for (let i=0;i<=n;i++){ const x = -L/2 + i*L/n; da.set([x,reedR-10,0, x,reedR+7.5,0], i*6); }
   dents.geometry.attributes.position.needsUpdate = true;
@@ -288,17 +384,17 @@ function build(){
   cylX('navete', 1.8, 14, 0, 2.6, 0, M('navete', {color:0xd9909e, roughness:.9}), nv, 16);
 
   /* encosto e peitoral */
-  const pvc = M('encosto', {color:0xece7da, roughness:.55});
+  const pvc = SEN ? black('encosto') : M('encosto', {color:0xece7da, roughness:.55});
   cylX('encosto', rb, W+4, 0, yb, zb, pvc);
-  const pvc2 = M('peito', {color:0xece7da, roughness:.55});
+  const pvc2 = SEN ? black('peito') : M('peito', {color:0xece7da, roughness:.55});
   cylX('peito', rb, W+4, 0, yb, zf, pvc2);
 
   /* rolo de urdume + discos */
   const rw = new THREE.Group(); rw.position.set(0, yr, zr); G.rolo_urdume.add(rw); dyn.warpRoll = rw;
-  const woodR = M('rolo_urdume', {map:TX.wood, roughness:.85});
+  const woodR = SEN ? black('rolo_urdume') : M('rolo_urdume', {map:TX.wood, roughness:.85});
   cylX('rolo_urdume', 3, W+6, 0,0,0, woodR, rw, 20);
   cylX('rolo_urdume', rWarp, L, 0,0,0, M('rolo_urdume', {map:TX.warp, roughness:.9}), rw);
-  const discM = M('rolo_urdume', {color:0xf3f3ef, roughness:.45});
+  const discM = SEN ? blue('rolo_urdume') : M('rolo_urdume', {color:0xf3f3ef, roughness:.45});
   const holeM = M('rolo_urdume', {color:0x2a2d2f, roughness:.9});
   for (const sx of [-1,1]){
     cylX('rolo_urdume', 24, 1.8, sx*(L/2+5), 0,0, discM, rw, 48);
@@ -308,7 +404,7 @@ function build(){
 
   /* rolo de tecido + catraca */
   const rc = new THREE.Group(); rc.position.set(0, ycr, zcr); G.rolo_tecido.add(rc);
-  const woodT = M('rolo_tecido', {map:TX.wood, roughness:.85});
+  const woodT = SEN ? black('rolo_tecido') : M('rolo_tecido', {map:TX.wood, roughness:.85});
   cylX('rolo_tecido', 3, W+6, 0,0,0, woodT, rc, 20);
   cylX('rolo_tecido', 10, 2.5, -(L/2+6), 0,0, M('rolo_tecido', {color:0x3b2a1d, roughness:.6}), rc, 24);
   box('rolo_tecido', 2, 12, 2, -(L/2+8.5), 6, 0, woodT, rc);
@@ -325,15 +421,19 @@ function build(){
   dyn.clothMesh = clothMesh;
 
   /* pedais */
-  const woodP = M('pedais', {map:TX.wood, roughness:.85});
-  cylX('pedais', 1.8, 44, 0, 4, zh, woodP, null, 12);
+  const woodP = pick('pedais');
+  cylX('pedais', SEN ? 1 : 1.8, SEN ? 54 : 44, 0, 4, zh, SEN ? steel('pedais') : woodP, null, 12);
   box('pedais', 50, 2, 12, 0, 1, zh, woodP);                          // base do apoio no chão
   for (const sx of [-1,1]) box('pedais', 4, 9, 9, sx*22, 4.5, zh, woodP); // mancais do eixo
   dyn.treadles = [];
   const tlen = zh - (zc - 12);        // do eixo até passar um pouco dos cordões
   [-11, 11].forEach(x => {
     const tg = new THREE.Group(); tg.position.set(x, 4, zh); G.pedais.add(tg);
-    box('pedais', 6, 3, tlen, 0, 1.5, -tlen/2, woodP, tg);
+    if (SEN){
+      // pedal de chapa dobrada: placa larga com abas
+      box('pedais', 9, .8, tlen, 0, 1.4, -tlen/2, woodP, tg);
+      for (const ex of [-4.2, 4.2]) box('pedais', .8, 2.6, tlen, ex, 2.4, -tlen/2, woodP, tg);
+    } else box('pedais', 6, 3, tlen, 0, 1.5, -tlen/2, woodP, tg);
     dyn.treadles.push(tg);
   });
 
@@ -350,13 +450,21 @@ function build(){
 
   /* tiras de retalho */
   const pal = [0x7fb0e0, 0xb2323f, 0x5c8f4e, 0x22304a, 0xe7dfc9, 0x9a7b4f, 0x3f7fbf, 0x7d2a3c, 0x9fc28a, 0xd0c7b4];
-  for (let i=0;i<16;i++){
+  if (SEN){
+    // no protótipo, as tiras ficam enroladas em novelos no chão, ao lado do tear
+    const roll = (x, y, z, r, c, rot) => { const m = cylX('tiras', r, 9, x, y, z, M('tiras', {color:c, roughness:.95}), null, 20); m.rotation.y = rot; };
+    const bx = W/2 + 22, bz = zf - 18;
+    [[0,0],[13,1],[26,2],[6,3],[19,4]].forEach(([dz, i], k) => {
+      const y = k < 3 ? 6 : 17.5, z = bz - dz + (k < 3 ? 0 : 0);
+      roll(bx + (k % 2 ? 2 : -2), y, z, 6, pal[(i*3) % pal.length], Math.PI/2 + (Math.random()-.5)*.4);
+    });
+  } else for (let i=0;i<16;i++){
     const h = 70 + Math.random()*60, w = 2.4 + Math.random()*2.2;
     const m = box('tiras', w, h, .35, W/2 + 1 + Math.random()*6, H-4-h/2, zc - 4 + Math.random()*8, M('tiras', {color:pal[i%pal.length], roughness:.95}));
     m.rotation.y = (Math.random()-.5)*.8;
   }
   const pink = M('tiras', {color:0xd9a39b, roughness:.95});
-  for (let i=0;i<28;i++){
+  if (!SEN) for (let i=0;i<28;i++){
     const top = V(-(W/2+1) + Math.random()*2, yb, zf + (Math.random()-.5)*4);
     const bot = V(top.x - 4 - Math.random()*12, 2 + Math.random()*8, top.z + (Math.random()-.3)*16);
     strut('tiras', top, bot, .55, pink, null, true);
@@ -385,7 +493,8 @@ function applyPose(p){
   dyn.treadles[1].rotation.x = rest + (press-rest)*Math.max(-p.shed,0);
   dyn.beater.rotation.x = g.th0 + (g.th1-g.th0)*p.beat;
 
-  const span = g.L/2 + 20;
+  // no protótipo a naveta para antes das chapas laterais
+  const span = ESTILO === 'senai' ? Math.min(g.L/2 + 20, g.xo - 15) : g.L/2 + 20;
   dyn.shuttle.position.set(p.dir*(-span + 2*span*p.sh), g.yw - .6, g.zc + 9);
 
   // urdume dinâmico
@@ -626,6 +735,22 @@ window.loomAPI = {
   select(k){ if (heroMode) return; lastInput = performance.now(); if (k) select(k); else setSel(null); },
   name(k){ return PARTS[k] ? PARTS[k].n : ''; }
 };
+
+/* ---------- troca do estilo do modelo ---------- */
+function setEstilo(e){
+  ESTILO = e === 'madeira' ? 'madeira' : 'senai';
+  try { localStorage.setItem('tear.estilo', ESTILO); } catch (_) {}
+  applyPartTexts(); build(); applyPose(pose(T));
+  if (heroClothTex && dyn.clothMesh){ dyn.clothMesh.material.map = heroClothTex; dyn.clothRollMesh.material.map = heroClothRollTex; }
+  document.querySelectorAll('[data-estilo]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.estilo === ESTILO)));
+  if (selected) highlight();
+}
+document.querySelectorAll('[data-estilo]').forEach(b => {
+  b.setAttribute('aria-pressed', String(b.dataset.estilo === ESTILO));
+  b.addEventListener('click', () => setEstilo(b.dataset.estilo));
+});
+window.loomAPI.setEstilo = setEstilo;
+window.loomAPI.estilo = () => ESTILO;
 
 /* ---------- API para controle por hardware físico (ESP32) e TearHero ---------- */
 // Dá a uma malha um material só dela (para piscar um pedal sem acender o outro) e registra a cópia
