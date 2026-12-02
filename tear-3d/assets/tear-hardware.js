@@ -41,6 +41,10 @@
     expectedAction: 'pedal_esq'
   };
 
+  // Interceptor opcional (usado pelo modo TearHero para consumir eventos de sensores sem duplicar conexões)
+  let inputInterceptor = null;
+  let savedGuide = { text: 'Clique nos botões ou use 1, 2, 3 para simular', color: '#f39c12' };
+
   // Criação do painel HUD no canto inferior direito
   function createHardwareHUD() {
     if (document.getElementById('hw-status-badge')) return;
@@ -162,18 +166,23 @@
       serialBtn.textContent = on ? 'Desconectar USB' : 'Conectar USB';
       serialBtn.classList.toggle('danger', on);
     }
-    if (autoBtn) autoBtn.hidden = !(window.loomHardware && window.loomHardware.hardwareActive) || document.body.classList.contains('desafio-on');
+    const badge = document.getElementById('hw-status-badge');
+    if (badge) badge.classList.toggle('hero-mode', Boolean(inputInterceptor));
+    if (autoBtn) {
+      const isManual = Boolean(window.loomHardware && window.loomHardware.hardwareActive) && !inputInterceptor;
+      autoBtn.hidden = !isManual;
+    }
 
-    const setLed = (id, active, isExpected) => {
+    const setLed = (id, active, isExpected, sensorKey) => {
       const el = document.getElementById(id);
       if (!el) return;
       el.classList.toggle('active', !!active);
-      el.classList.toggle('next', !active && !!isExpected);
+      el.classList.toggle('next', !active && !!isExpected && !inputInterceptor);
     };
     const exp = hwState.expectedAction;
-    setLed('hw-led-pedal-esq', hwState.pedal_esq, exp === 'pedal_esq');
-    setLed('hw-led-batente', hwState.batente, exp === 'batente_1' || exp === 'batente_2');
-    setLed('hw-led-pedal-dir', hwState.pedal_dir, exp === 'pedal_dir');
+    setLed('hw-led-pedal-esq', hwState.pedal_esq, exp === 'pedal_esq', 'pedal_esq');
+    setLed('hw-led-batente', hwState.batente, exp === 'batente_1' || exp === 'batente_2', 'batente');
+    setLed('hw-led-pedal-dir', hwState.pedal_dir, exp === 'pedal_dir', 'pedal_dir');
   }
 
   function setGuideText(msg, tone) {
@@ -181,7 +190,7 @@
     if (!guide) return;
     guide.textContent = msg;
     guide.dataset.actionSet = 'true';
-    guide.dataset.tone = tone === '#2ecc71' ? 'ok' : tone === '#e74c3c' ? 'err' : (tone || '');
+    guide.dataset.tone = tone === '#2ecc71' ? 'ok' : tone === '#e74c3c' ? 'err' : tone ? 'info' : '';
   }
 
   // Interpolação suave para transicionar o progresso T da animação
@@ -226,9 +235,28 @@
     if (sensor === 'batente')   hwState.batente = isPressed;
     updateHUD();
 
+    // Se houver um interceptor ativo (ex.: TearHero), encaminha o evento sem alterar a máquina de estados manual
+    if (typeof inputInterceptor === 'function') {
+      if (animFrameId) {
+        cancelAnimationFrame(animFrameId);
+        animFrameId = null;
+      }
+      try {
+        inputInterceptor({
+          sensor,
+          action,
+          timestamp: performance.now(),
+          state: { ...hwState }
+        });
+      } catch (err) {
+        console.error('[TEAR HARDWARE INTERCEPTOR]', err);
+      }
+      return;
+    }
+
     if (!isPressed) return; // Apenas atua no acionamento (press)
 
-    // Avalia a ação contra o ciclo esperado (usado pelo desafio e pelo ranking)
+    // Avalia a ação contra o ciclo esperado e avisa a página (evento 'tear:acao')
     const expected = hwState.expectedAction;
     const expSensor = expected.startsWith('batente') ? 'batente' : expected;
     const ok = sensor === expSensor;
@@ -239,12 +267,7 @@
     if (ok) hwState.expectedAction = NEXT_ACTION[expected] || 'pedal_esq';
     updateHUD();
     if (!ok) {
-      if (document.body.classList.contains('desafio-on')) {
-        // No desafio, acionamento fora da ordem conta erro e não move o tear
-        setGuideText('Fora da ordem! Agora é o ' + NOME_ACAO[hwState.expectedAction], '#e74c3c');
-        return;
-      }
-      // Fora do desafio o tear segue o que foi acionado e a sequência se ajusta
+      // Fora da ordem: o tear segue o que foi acionado e a sequência se ajusta
       if (sensor === 'pedal_esq') hwState.expectedAction = 'batente_1';
       else if (sensor === 'pedal_dir') hwState.expectedAction = 'batente_2';
       updateHUD();
@@ -297,7 +320,7 @@
 
       await smoothTransitionToT(targetPick + 1.00, 200);
 
-      if (ok || !document.body.classList.contains('desafio-on')) setGuideText('Passada registrada! Agora: ' + NOME_ACAO[hwState.expectedAction], '#2ecc71');
+      setGuideText('Passada registrada! Agora: ' + NOME_ACAO[hwState.expectedAction], '#2ecc71');
       updateHUD();
     }
     else if (sensor === 'pedal_dir') {
@@ -526,6 +549,39 @@
     guide(msg, tone){ setGuideText(msg, tone); }
   });
 
+  // API pública do barramento de entrada (usada pelo TearHero e extensões futuras)
+  window.loomHardwareInput = {
+    setInterceptor(fn) {
+      const guide = document.getElementById('hw-guide');
+      if (typeof fn === 'function') {
+        if (!inputInterceptor && guide) {
+          savedGuide = { text: guide.textContent, color: guide.dataset.tone === 'ok' ? '#2ecc71' : guide.dataset.tone === 'err' ? '#e74c3c' : '' };
+        }
+        inputInterceptor = fn;
+        if (animFrameId) {
+          cancelAnimationFrame(animFrameId);
+          animFrameId = null;
+        }
+      } else {
+        inputInterceptor = null;
+        if (guide && savedGuide) setGuideText(savedGuide.text, savedGuide.color);
+      }
+      updateHUD();
+    },
+    getInterceptor() {
+      return inputInterceptor;
+    },
+    getState() {
+      return { ...hwState };
+    },
+    setGuide(msg, color = '#74c0fc') {
+      setGuideText(msg, color);
+    },
+    emit(sensor, action) {
+      handleHardwareEvent({ sensor, action });
+    }
+  };
+
   function init() {
     createHardwareHUD();
     updateHUD();
@@ -533,9 +589,18 @@
     connectWebSocket();
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
+  let hwInitialized = false;
+  function safeInit() {
+    if (hwInitialized || !document.body) return;
+    hwInitialized = true;
     init();
+  }
+
+  if (document.body) {
+    safeInit();
+  } else if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', safeInit);
+  } else {
+    safeInit();
   }
 })();

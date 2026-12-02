@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Cadastro do desafio – Raízes do Tear</title>
-<meta name="description" content="Cadastre-se para jogar o desafio do tear de pedal e aparecer no ranking.">
+<title>Cadastro – Raízes do Tear</title>
+<meta name="description" content="Cadastre-se para jogar o TearHero e aparecer no ranking.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧶</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,7 +15,7 @@
 <div class="page-wrap">
   <header class="page-top">
     <div>
-      <h1>Cadastro do desafio</h1>
+      <h1>Cadastro</h1>
       <p class="sub" style="margin:6px 0 0">Raízes do Tear · SENAI-SP</p>
     </div>
     <nav><a class="btn ghost" href="index.html">Voltar ao tear</a><a class="btn ghost" href="ranking.html">Ranking</a></nav>
@@ -53,7 +53,7 @@
     <div class="big-id" id="d-id">TEAR-0000</div>
     <p class="lead">Anote ou tire uma foto. Você vai usar este código para entrar de novo.</p>
     <div class="ov-row" style="max-width:460px; margin:0 auto">
-      <a class="btn" href="index.html?desafio=1" id="d-go">Começar o desafio</a>
+      <a class="btn" href="index.html?jogar=1" id="d-go">Jogar TearHero</a>
     </div>
     <div class="ov-row" style="max-width:460px; margin:8px auto 0">
       <button class="btn ghost" id="d-copy">Copiar ID</button>
@@ -102,7 +102,6 @@
   fill('');
   $('#cursos').innerHTML = window.CURSOS_SUGERIDOS.map(c => `<option value="${c}">`).join('');
 
-  const volta = new URLSearchParams(location.search).get('volta');
 
   $('#f').addEventListener('submit', async e => {
     e.preventDefault();
@@ -141,11 +140,10 @@
     const err = $('#lerr'), b = $('#lsend'), v = $('#lid').value;
     if (!v.trim()) { err.textContent = 'Digite seu ID.'; return; }
     b.disabled = true; err.textContent = '';
-    try { await Conta.entrar(v); location.href = 'index.html?desafio=1'; }
+    try { await Conta.entrar(v); location.href = 'index.html?jogar=1'; }
     catch (x) { err.textContent = x.message; b.disabled = false; }
   });
 
-  if (volta !== 'desafio') $('#d-go').textContent = 'Ir para o tear';
 })();
 </script>
 </body>

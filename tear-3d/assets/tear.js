@@ -173,6 +173,9 @@ floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
 
 /* ---------- helpers de construção ---------- */
 let loom = null, G = {}, partMats = {}, geo = {}, dyn = {};
+let heroClothTex = null, heroClothRollTex = null;
+let heroMode = false, heroGlowActive = false, heroSavedCam = null, heroStepAnim = null;
+const heroFlashTimers = { pedal0: null, pedal1: null, beater: null };
 const V = (x,y,z) => new THREE.Vector3(x,y,z);
 function M(part, opts, kind){
   const m = kind === 'line' ? new THREE.LineBasicMaterial(opts) : new THREE.MeshStandardMaterial(Object.assign({roughness:.8, metalness:0}, opts));
@@ -310,14 +313,16 @@ function build(){
   cylX('rolo_tecido', 10, 2.5, -(L/2+6), 0,0, M('rolo_tecido', {color:0x3b2a1d, roughness:.6}), rc, 24);
   box('rolo_tecido', 2, 12, 2, -(L/2+8.5), 6, 0, woodT, rc);
   const cr = new THREE.Group(); cr.position.set(0, ycr, zcr); G.tecido.add(cr); dyn.clothRoll = cr;
-  cylX('tecido', rCloth, L, 0,0,0, M('tecido', {map:TX.clothRoll, roughness:.95}), cr);
+  const clothRollMesh = cylX('tecido', rCloth, L, 0,0,0, M('tecido', {map:heroClothRollTex || TX.clothRoll, roughness:.95}), cr);
+  dyn.clothRollMesh = clothRollMesh;
 
   /* tapete (faixa) */
   const path = [[yw, zF], [yw, zf]];
   for (let a=80; a>=-50; a-=10){ const r = a*Math.PI/180; path.push([yb + (rb+.3)*Math.sin(r), zf + (rb+.3)*Math.cos(r)]); }
   path.push([ycr + rCloth*Math.sin(.35), zcr + rCloth*Math.cos(.35)]);
-  const clothMesh = new THREE.Mesh(ribbon(path, -L/2, L/2, TILE_LEN), M('tecido', {map:TX.cloth, roughness:.95, side:THREE.DoubleSide}));
+  const clothMesh = new THREE.Mesh(ribbon(path, -L/2, L/2, TILE_LEN), M('tecido', {map:heroClothTex || TX.cloth, roughness:.95, side:THREE.DoubleSide}));
   tag(clothMesh, 'tecido');
+  dyn.clothMesh = clothMesh;
 
   /* pedais */
   const woodP = M('pedais', {map:TX.wood, roughness:.85});
@@ -404,7 +409,9 @@ function applyPose(p){
   });
   dyn.cords.geometry.attributes.position.needsUpdate = true;
 
-  TX.cloth.offset.y = -p.adv / PICKS_PER_TILE;
+  if (!heroClothTex) {
+    TX.cloth.offset.y = -p.adv / PICKS_PER_TILE;
+  }
   dyn.clothRoll.rotation.x = -p.adv * (TILE_LEN/PICKS_PER_TILE) / 9;
   dyn.warpRoll.rotation.x = -p.adv * (TILE_LEN/PICKS_PER_TILE) / 11;
   picksEl.textContent = `${p.pick} ${p.pick === 1 ? 'passada' : 'passadas'}`;
@@ -533,6 +540,7 @@ cv.addEventListener('wheel', e => { e.preventDefault(); tween = null; ctl.r = cl
 
 const ray = new THREE.Raycaster(); ray.params.Line.threshold = 0.8;
 function pick(cx, cy){
+  if (heroMode) return;
   const r = cv.getBoundingClientRect();
   ray.setFromCamera(new THREE.Vector2((cx-r.left)/r.width*2-1, -(cy-r.top)/r.height*2+1), camera);
   const hit = ray.intersectObject(loom, true).find(h => h.object.userData.part && vis[h.object.userData.part]);
@@ -617,7 +625,17 @@ window.loomAPI = {
   name(k){ return PARTS[k] ? PARTS[k].n : ''; }
 };
 
-/* ---------- API para controle por hardware físico (ESP32) ---------- */
+/* ---------- API para controle por hardware físico (ESP32) e TearHero ---------- */
+function parseHexColor(colorHex, fallback){
+  if (typeof colorHex === 'number') return colorHex;
+  if (typeof colorHex === 'string'){
+    const cleaned = colorHex.replace('#', '');
+    const parsed = parseInt(cleaned, 16);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return fallback;
+}
+
 window.loomHardware = {
   hardwareActive: false,
   get playing(){ return playing; },
@@ -634,7 +652,7 @@ window.loomHardware = {
     updCycle();
     renderProd();
   },
-  flashPedal(index){
+  flashPedal(index, colorHex, intensity){
     if (dyn.treadles && dyn.treadles[index]){
       const mesh = dyn.treadles[index].children[0];
       if (mesh && mesh.material){
@@ -642,35 +660,155 @@ window.loomHardware = {
           mesh.userData.origMat = mesh.material;
           mesh.material = mesh.material.clone();
         }
-        mesh.material.emissive.setHex(0x3498db); // Azul de destaque
-        mesh.material.emissiveIntensity = 0.9;
-        setTimeout(() => {
+        const timerKey = index === 0 ? 'pedal0' : 'pedal1';
+        if (heroFlashTimers[timerKey]) clearTimeout(heroFlashTimers[timerKey]);
+        mesh.material.emissive.setHex(parseHexColor(colorHex, index === 0 ? 0x3498db : 0xf39c12));
+        mesh.material.emissiveIntensity = typeof intensity === 'number' ? intensity : 0.9;
+        heroFlashTimers[timerKey] = setTimeout(() => {
           if (mesh.material) {
             mesh.material.emissive.setHex(0x000000);
             mesh.material.emissiveIntensity = 0;
           }
-        }, 550);
+          heroFlashTimers[timerKey] = null;
+        }, 420);
       }
     }
   },
-  flashBeater(){
+  flashBeater(colorHex, intensity){
     if (dyn.beater){
+      if (heroFlashTimers.beater) clearTimeout(heroFlashTimers.beater);
+      const col = parseHexColor(colorHex, 0x2ecc71);
+      const em = typeof intensity === 'number' ? intensity : 0.8;
       dyn.beater.traverse(child => {
         if (child.isMesh && child.material){
           if (!child.userData.origMat) {
             child.userData.origMat = child.material;
             child.material = child.material.clone();
           }
-          child.material.emissive.setHex(0x2ecc71); // Verde na batida
-          child.material.emissiveIntensity = 0.8;
-          setTimeout(() => {
-            if (child.material) {
+          child.material.emissive.setHex(col);
+          child.material.emissiveIntensity = em;
+        }
+      });
+      heroFlashTimers.beater = setTimeout(() => {
+        if (dyn.beater) {
+          dyn.beater.traverse(child => {
+            if (child.isMesh && child.material){
               child.material.emissive.setHex(0x000000);
               child.material.emissiveIntensity = 0;
             }
-          }, 400);
+          });
         }
-      });
+        heroFlashTimers.beater = null;
+      }, 360);
+    }
+  },
+  setClothTextureCanvas(canvas){
+    if (!canvas) return null;
+    if (heroClothTex) { heroClothTex.dispose(); heroClothTex = null; }
+    if (heroClothRollTex) { heroClothRollTex.dispose(); heroClothRollTex = null; }
+
+    heroClothTex = new THREE.CanvasTexture(canvas);
+    heroClothTex.encoding = THREE.sRGBEncoding;
+    heroClothTex.flipY = false;
+    heroClothTex.wrapS = THREE.ClampToEdgeWrapping;
+    heroClothTex.wrapT = THREE.ClampToEdgeWrapping;
+    heroClothTex.repeat.set(1, 0.92);
+    heroClothTex.offset.set(0, -0.18);
+    heroClothTex.anisotropy = 4;
+
+    heroClothRollTex = new THREE.CanvasTexture(canvas);
+    heroClothRollTex.encoding = THREE.sRGBEncoding;
+    heroClothRollTex.center.set(0.5, 0.5);
+    heroClothRollTex.rotation = Math.PI / 2;
+    heroClothRollTex.wrapS = THREE.RepeatWrapping;
+    heroClothRollTex.wrapT = THREE.RepeatWrapping;
+    heroClothRollTex.repeat.set(1, 3);
+    heroClothRollTex.anisotropy = 4;
+
+    if (dyn.clothMesh && dyn.clothMesh.material){
+      dyn.clothMesh.material.map = heroClothTex;
+      dyn.clothMesh.material.needsUpdate = true;
+    }
+    if (dyn.clothRollMesh && dyn.clothRollMesh.material){
+      dyn.clothRollMesh.material.map = heroClothRollTex;
+      dyn.clothRollMesh.material.needsUpdate = true;
+    }
+    return {
+      markClothDirty(){
+        if (heroClothTex) heroClothTex.needsUpdate = true;
+        if (heroClothRollTex) heroClothRollTex.needsUpdate = true;
+      }
+    };
+  },
+  restoreDefaultCloth(){
+    if (dyn.clothMesh && dyn.clothMesh.material){
+      dyn.clothMesh.material.map = TX.cloth;
+      dyn.clothMesh.material.needsUpdate = true;
+    }
+    if (dyn.clothRollMesh && dyn.clothRollMesh.material){
+      dyn.clothRollMesh.material.map = TX.clothRoll;
+      dyn.clothRollMesh.material.needsUpdate = true;
+    }
+    if (heroClothTex) { heroClothTex.dispose(); heroClothTex = null; }
+    if (heroClothRollTex) { heroClothRollTex.dispose(); heroClothRollTex = null; }
+  },
+  triggerHeroWeaveStep(sensor, colorHex, isPowerActive){
+    const intensity = isPowerActive ? 1.35 : 0.95;
+    const basePick = Math.floor(T);
+    const frac = T - basePick;
+    let targetT = T + 0.42;
+
+    if (sensor === 'pedal_esq'){
+      this.flashPedal(0, colorHex || '#3498db', intensity);
+      let nextEven = (basePick % 2 === 0) ? basePick : basePick + 1;
+      if (nextEven === basePick && frac > 0.45) nextEven += 2;
+      targetT = nextEven + 0.45;
+    } else if (sensor === 'pedal_dir'){
+      this.flashPedal(1, colorHex || '#f39c12', intensity);
+      let nextOdd = (basePick % 2 !== 0) ? basePick : basePick + 1;
+      if (nextOdd === basePick && frac > 0.45) nextOdd += 2;
+      targetT = nextOdd + 0.45;
+    } else if (sensor === 'batente'){
+      this.flashBeater(colorHex || '#2ecc71', intensity);
+      targetT = (frac > 0.8 ? basePick + 1 : basePick) + 0.96;
+    }
+    heroStepAnim = { from: T, to: targetT, t: 0, dur: 0.16 };
+  },
+  setHeroCamera(active){
+    heroMode = Boolean(active);
+    if (heroMode){
+      if (!heroSavedCam){
+        heroSavedCam = { theta: ctl.theta, phi: ctl.phi, r: ctl.r, tg: ctl.target.clone() };
+      }
+      if (selected) setSel(null);
+      if (explodeGoal > 0.01) setExplode(0);
+      // Posiciona o tear à direita-centro em ângulo frontal-isométrico para destacar o tecido colorido
+      let dth = 0.28 - ctl.theta;
+      dth = Math.atan2(Math.sin(dth), Math.cos(dth));
+      tweenTo({ theta: ctl.theta + dth, phi: 1.18, r: 355, tg: V(-56, 76, 12) });
+    } else {
+      heroStepAnim = null;
+      this.setHeroGlow(false);
+      const back = heroSavedCam || { theta: VIEWS.iso.theta, phi: VIEWS.iso.phi, r: VIEWS.iso.r, tg: V(...VIEWS.iso.t) };
+      let dth = back.theta - ctl.theta;
+      dth = Math.atan2(Math.sin(dth), Math.cos(dth));
+      tweenTo({ theta: ctl.theta + dth, phi: back.phi, r: back.r, tg: back.tg.clone() });
+      heroSavedCam = null;
+      lastInput = performance.now();
+    }
+  },
+  setHeroGlow(active){
+    heroGlowActive = Boolean(active);
+    if (heroGlowActive){
+      rim.color.setHex(0xffc857);
+      rim.intensity = 1.25;
+      fill.color.setHex(0xff8ec6);
+      fill.intensity = 0.55;
+    } else {
+      rim.color.setHex(0xffe6d2);
+      rim.intensity = 0.35;
+      fill.color.setHex(0xdfe8ff);
+      fill.intensity = 0.3;
     }
   }
 };
@@ -724,6 +862,7 @@ if (camStatus && toast !== NIL) new MutationObserver(() => {      // só existe 
 }).observe(camStatus, {childList:true, characterData:true, subtree:true});
 
 document.addEventListener('keydown', e => {
+  if (document.body.classList.contains('hero-on')) return;
   if (e.target.closest && e.target.closest('input, textarea, select')) return;
   markInput();
   if (e.key === 'ArrowRight'){ e.preventDefault(); step(1); }
@@ -807,6 +946,7 @@ function setLite(on){
 }
 Object.assign(window.loomAPI, { setLite, collapseProd(){ setProdOpen(false); } });
 window.addEventListener('keydown', e => {
+  if (document.body.classList.contains('hero-on')) return;
   if (e.target.closest && e.target.closest('input, textarea, select')) return;
   if (e.key === 'p' || e.key === 'P') $('#prod-btn').click();
 });
@@ -840,7 +980,17 @@ function loop(now){
   const dt = Math.min(.05, (now - last)/1000); last = now;
   const k = 1 - Math.exp(-dt*6);
   if (tween) stepTween(dt);
-  if (autoRot && !reduce && !tween && !selected && now - lastInput > 7000) ctl.theta += dt*0.13;
+  if (heroStepAnim){
+    heroStepAnim.t = Math.min(1, heroStepAnim.t + dt / heroStepAnim.dur);
+    const e = ease(heroStepAnim.t);
+    T = heroStepAnim.from + (heroStepAnim.to - heroStepAnim.from) * e;
+    if (heroStepAnim.t >= 1) heroStepAnim = null;
+  }
+  if (heroGlowActive){
+    rim.intensity = 1.15 + 0.35 * Math.sin(now * 0.008);
+    fill.intensity = 0.48 + 0.15 * Math.cos(now * 0.006);
+  }
+  if (autoRot && !heroMode && !reduce && !tween && !selected && now - lastInput > 7000) ctl.theta += dt*0.13;
   if (playing){ T += dt*speed/2.2; prod.t += dt; }
   if (now - prod.upd > 200){ prod.upd = now; renderProd(); }
   applyPose(pose(T)); updCycle();

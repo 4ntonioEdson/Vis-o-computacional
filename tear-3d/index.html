@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/tear.css">
+<link rel="stylesheet" href="assets/tear-hero.css">
 </head>
 <body>
 <div class="app">
@@ -21,12 +22,12 @@
     <div id="toast" class="glass" role="status"></div>
 
     <header class="topbar">
-      <div>
+      <div class="brand">
         <h1>Tear de pedal</h1>
         <p class="sub">Clique numa peça para ver o que ela faz. Setas ← → percorrem as peças; P abre a produção.</p>
         <div class="acct" id="acct"></div>
       </div>
-      <div class="tools">
+      <div class="tools nav-stack">
         <div class="seg glass" role="group" aria-label="Vistas">
           <button data-view="iso">Visão geral</button>
           <button data-view="frente">Frente</button>
@@ -37,11 +38,12 @@
           <button id="explode-btn" aria-pressed="false">Separar peças</button>
           <button id="cam-btn2">Gestos</button>
           <button id="prod-btn" aria-pressed="true">Produção</button>
+          <button id="hero-btn" aria-pressed="false">TearHero</button>
           <button id="full-btn">Tela cheia</button>
-          <a class="seg-link" href="caminho_corrente_pedais.html" title="Ver o circuito e o caminho da corrente nos pedais">Circuito</a>
+          <a href="caminho_corrente_pedais.html" class="seg-link" title="Ver o circuito e caminho da corrente nos pedais">⚡ Circuito</a>
         </div>
-        <button id="panel-btn" class="burger glass" aria-label="Abrir menu" aria-expanded="false" aria-controls="panel"><span></span><span></span><span></span></button>
       </div>
+      <button id="panel-btn" class="burger glass" aria-label="Abrir menu" aria-expanded="false" aria-controls="panel"><span></span><span></span><span></span></button>
     </header>
 
     <article class="info glass" id="info" aria-live="polite">
@@ -156,9 +158,9 @@
       <div class="row"><a class="btn" href="caminho_corrente_pedais.html">Ver o caminho da corrente</a></div>
     </section>
     <section>
-      <h2>Desafio e ranking</h2>
-      <p class="note">Teça o máximo de passadas em 60 segundos usando os pedais (ESP32 ou modo virtual). Cada participante tem um ID próprio.</p>
-      <div class="row"><button class="btn" id="menu-desafio">Iniciar desafio</button><a class="btn ghost" href="ranking.html">Ver ranking</a><a class="btn ghost" href="cadastro.html">Cadastro</a></div>
+      <h2>TearHero e ranking</h2>
+      <p class="note">Jogo de ritmo com os pedais do tear (ESP32 ou modo virtual). Cada participante tem um ID próprio, e a pontuação de cada peça concluída entra no ranking do nível jogado.</p>
+      <div class="row"><button class="btn" id="menu-desafio">Jogar TearHero</button><a class="btn ghost" href="ranking.html">Ver ranking</a><a class="btn ghost" href="cadastro.html">Cadastro</a></div>
     </section>
     <section>
       <h2>Abrir no celular</h2>
@@ -176,28 +178,22 @@
   </aside>
 </div>
 
-<!-- início: conta do jogador -->
+<!-- início: conta do jogador (cadastro, ID e ranking) -->
 <div class="ov" id="start" hidden role="dialog" aria-modal="true" aria-labelledby="start-h">
   <div class="ov-card" id="start-card"></div>
 </div>
-<!-- desafio -->
-<div id="dz-hud" class="glass" hidden aria-live="polite">
-  <div class="t" id="dz-t">60</div>
-  <div class="k"><small>Passadas</small><b id="dz-p">0</b></div>
-  <div class="k"><small>Erros</small><b id="dz-e">0</b></div>
-  <div class="k pts"><small>Pontos</small><b id="dz-s">0</b></div>
-  <button class="x" id="dz-cancel" aria-label="Cancelar desafio" title="Cancelar (Esc)">✕</button>
-</div>
-<div id="dz-count" hidden></div>
-<div class="ov" id="dz-res" hidden role="dialog" aria-modal="true" aria-labelledby="res-h">
-  <div class="ov-card" id="res-card"></div>
-</div>
+
+<div id="tear-hero-root" aria-label="Modo TearHero"></div>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="assets/tear.js"></script>
 <script src="assets/tear-hardware.js"></script>
+<script src="assets/tear-hero-templates.js"></script>
+<script src="assets/tear-hero-audio.js"></script>
+<script src="assets/tear-hero.js"></script>
 <script src="assets/conta.js"></script>
-<script src="assets/desafio.js"></script>
+<script src="assets/inicio.js"></script>
 <script type="module" src="assets/gestos.js"></script>
 <script>
   // aviso para quem abrir a versão completa num celular

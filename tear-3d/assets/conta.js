@@ -1,5 +1,5 @@
 /* Conta do jogador e ranking (Supabase).
-   O site só chama funções do banco (cadastrar_jogador, buscar_jogador, registrar_partida, ranking);
+   O site só chama funções do banco (cadastrar_jogador, buscar_jogador, registrar_tearhero, ranking_tearhero);
    as tabelas ficam fechadas para leitura e escrita direta. */
 (function () {
   const SUPABASE_URL = 'https://roealtvtbenxgbalbzgq.supabase.co';
@@ -45,11 +45,18 @@
       store.set({ id: j.id, nome: j.nome, unidade: j.unidade, curso: j.curso });
       return j;
     },
-    async registrar(passadas, erros, duracao, modo) {
+    // Partida do TearHero: o banco confere se o resultado é possível e calcula precisão e nota
+    async registrar(r) {
       const j = store.get(); if (!j) throw new Error('Entre com seu ID antes de jogar.');
-      const rows = await rpc('registrar_partida', { p_jogador: j.id, p_passadas: passadas, p_erros: erros, p_duracao: duracao, p_modo: modo });
+      const rows = await rpc('registrar_tearhero', {
+        p_jogador: j.id, p_dificuldade: r.dificuldade, p_peca: r.peca, p_pontos: r.pontos,
+        p_perfeitos: r.perfeitos, p_bons: r.bons, p_erros: r.erros, p_combo_max: r.comboMax,
+        p_powers: r.powers, p_duracao: r.duracao, p_modo: r.modo
+      });
       return rows && rows[0];
     },
-    ranking(unidade, limite) { return rpc('ranking', { p_unidade: unidade || null, p_limite: limite || 50 }); }
+    ranking(dificuldade, unidade, limite) {
+      return rpc('ranking_tearhero', { p_dificuldade: dificuldade || 'iniciante', p_unidade: unidade || null, p_limite: limite || 50 });
+    }
   };
 })();
