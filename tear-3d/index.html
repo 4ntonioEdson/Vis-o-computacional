@@ -21,11 +21,11 @@
     <div id="toast" class="glass" role="status"></div>
 
     <header class="topbar">
-      <div>
+      <div class="brand">
         <h1>Tear de pedal</h1>
         <p class="sub">Clique numa peça para ver o que ela faz. Setas ← → percorrem as peças; P abre a produção.</p>
       </div>
-      <div class="tools">
+      <div class="tools nav-stack">
         <div class="seg glass" role="group" aria-label="Vistas">
           <button data-view="iso">Visão geral</button>
           <button data-view="frente">Frente</button>
@@ -36,11 +36,12 @@
           <button id="explode-btn" aria-pressed="false">Separar peças</button>
           <button id="cam-btn2">Gestos</button>
           <button id="prod-btn" aria-pressed="true">Produção</button>
+          <button id="hero-btn" aria-pressed="false">TearHero</button>
           <button id="full-btn">Tela cheia</button>
-          <a href="caminho_corrente_pedais.html" style="text-decoration:none; padding:7px 12px; border-radius:9px; font-size:13.5px; color:inherit; display:flex; align-items:center; gap:4px;" title="Ver o circuito e caminho da corrente nos pedais">⚡ Circuito</a>
+          <a href="caminho_corrente_pedais.html" class="seg-link" title="Ver o circuito e caminho da corrente nos pedais">⚡ Circuito</a>
         </div>
-        <button id="panel-btn" class="burger glass" aria-label="Abrir menu" aria-expanded="false" aria-controls="panel"><span></span><span></span><span></span></button>
       </div>
+      <button id="panel-btn" class="burger glass" aria-label="Abrir menu" aria-expanded="false" aria-controls="panel"><span></span><span></span><span></span></button>
     </header>
 
     <article class="info glass" id="info" aria-live="polite">

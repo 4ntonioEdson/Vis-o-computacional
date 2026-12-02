@@ -34,16 +34,20 @@ button{font:inherit; color:inherit}
 button:focus-visible, input:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
 
 /* barra superior */
-.topbar{position:absolute; top:18px; left:20px; right:calc(20px + var(--pw)); display:flex; justify-content:space-between;
-  align-items:flex-start; gap:16px; pointer-events:none; transition:right .45s var(--ease); z-index:4}
+.topbar{position:absolute; top:18px; left:20px; right:calc(20px + var(--pw)); display:grid;
+  grid-template-columns:minmax(200px, 1fr) auto minmax(44px, 1fr); align-items:start; gap:12px;
+  pointer-events:none; transition:right .45s var(--ease); z-index:4}
 .topbar > *{pointer-events:auto}
+.topbar > div:first-child, .topbar .brand{justify-self:start; min-width:0}
 h1{margin:0; font-weight:700; font-size:34px; line-height:1; letter-spacing:-.02em; font-variation-settings:"wdth" 78}
-.sub{margin:6px 0 0; color:var(--muted); font-size:13.5px; max-width:340px}
-.tools{display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end}
+.sub{margin:6px 0 0; color:var(--muted); font-size:13.5px; max-width:280px}
+.tools{display:flex; flex-direction:column; align-items:center; gap:6px; justify-self:center}
+.topbar > #panel-btn{justify-self:end}
 .seg{display:flex; padding:4px; gap:2px}
-.seg button{border:0; background:transparent; padding:7px 12px; border-radius:9px; font-size:13.5px; cursor:pointer;
-  transition:background .2s, color .2s; white-space:nowrap}
-.seg button:hover{background:var(--accent-soft)}
+.seg button, .seg a{border:0; background:transparent; padding:7px 12px; border-radius:9px; font-size:13.5px; cursor:pointer;
+  transition:background .2s, color .2s; white-space:nowrap; text-decoration:none; color:inherit; display:inline-flex; align-items:center; gap:4px}
+.seg button:hover, .seg a:hover{background:var(--accent-soft)}
+.seg a:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
 .seg button[aria-pressed="true"], body.cam-on #cam-btn2{background:var(--accent); color:#fff}
 
 /* cartão da peça */
@@ -82,17 +86,17 @@ h1{margin:0; font-weight:700; font-size:34px; line-height:1; letter-spacing:-.02
 /* dica ao passar o mouse */
 #tip{position:absolute; transform:translate(14px, 14px); pointer-events:none; z-index:5; font-size:13px; font-weight:600;
   padding:4px 10px; border-radius:8px; background:var(--glass); border:1px solid var(--line); box-shadow:var(--shadow)}
-#toast{position:absolute; left:50%; top:88px; transform:translate(-50%,-8px); z-index:6; padding:9px 16px; font-size:13.5px;
+#toast{position:absolute; left:50%; top:124px; transform:translate(-50%,-8px); z-index:6; padding:9px 16px; font-size:13.5px;
   opacity:0; pointer-events:none; transition:opacity .3s, transform .3s var(--ease); max-width:90%}
 #toast.show{opacity:1; transform:translate(-50%,0)}
 
 /* painel lateral */
-#panel{position:absolute; top:14px; bottom:14px; right:14px; width:354px; overflow-y:auto; padding:20px 20px 26px; z-index:5;
+#panel{position:absolute; top:14px; bottom:14px; right:14px; width:354px; overflow-y:auto; padding:20px 20px 26px; z-index:10010;
   transform:translateX(calc(100% + 30px)); transition:transform .45s var(--ease)}
 body.panel-open #panel{transform:none}
 .panel-head{display:flex; align-items:center; justify-content:space-between; margin:-4px 0 14px}
 .panel-head strong{font-size:19px; font-variation-settings:"wdth" 82; letter-spacing:-.01em}
-#scrim{position:absolute; inset:0; z-index:4; background:rgba(10,14,15,.22); opacity:0; pointer-events:none; transition:opacity .35s var(--ease)}
+#scrim{position:absolute; inset:0; z-index:10005; background:rgba(10,14,15,.22); opacity:0; pointer-events:none; transition:opacity .35s var(--ease)}
 body.panel-open #scrim{opacity:1; pointer-events:auto}
 .burger{width:44px; height:44px; padding:0; display:grid; place-content:center; gap:4px; cursor:pointer; transition:background .2s}
 .burger:hover{background:var(--accent-soft)}
@@ -122,8 +126,18 @@ input[type=range]{width:100%}
 .err{position:absolute; inset:0; display:grid; place-items:center; padding:24px; text-align:center; color:var(--muted)}
 
 /* câmera e cursor dos gestos */
-#cam{position:absolute; top:78px; right:calc(20px + var(--pw)); width:210px; aspect-ratio:4/3; border-radius:12px; overflow:hidden;
-  border:1px solid var(--line); background:#000; z-index:3; box-shadow:var(--shadow); transition:right .45s var(--ease)}
+#cam{position:absolute; top:76px; right:calc(20px + var(--pw)); width:210px; aspect-ratio:4/3; border-radius:12px; overflow:hidden;
+  border:1px solid var(--line); background:#000; z-index:3; box-shadow:var(--shadow); transition:right .45s var(--ease), top .35s var(--ease)}
+@media (min-width:901px){
+  #view:has(#prod:not(.off):not(.min)) #cam{top:124px; right:calc(354px + var(--pw))}
+}
+@media (min-width:901px) and (max-width:1480px){
+  body:not(.m) .cycle{left:calc((100% - 310px - var(--pw))/2); max-width:calc(100% - 340px - var(--pw))}
+}
+@media (min-width:901px) and (max-width:1200px){
+  body:not(.m) .cycle li{padding:7px 9px; font-size:12.5px}
+  body:not(.m) .picks{display:none}
+}
 #cam video,#cam canvas{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1)}
 #gesto{position:absolute; left:6px; bottom:6px; background:rgba(0,0,0,.62); color:#fff; font-size:12px; padding:2px 8px; border-radius:6px}
 #cursor{position:absolute; left:0; top:0; width:26px; height:26px; margin:-13px 0 0 -13px; border:2.5px solid var(--accent); border-radius:50%;
@@ -135,8 +149,8 @@ input[type=range]{width:100%}
 
 
 /* ---------- produção ---------- */
-#prod{position:absolute; right:calc(20px + var(--pw)); bottom:86px; width:320px; max-height:calc(100% - 190px); overflow:auto; padding:14px 18px; z-index:3;
-  transition:opacity .35s var(--ease), transform .45s var(--ease), visibility 0s}
+#prod{position:absolute; right:calc(20px + var(--pw)); bottom:205px; width:320px; max-height:calc(100vh - 285px); overflow:auto; padding:14px 18px; z-index:3;
+  transition:opacity .35s var(--ease), transform .45s var(--ease), right .45s var(--ease), visibility 0s}
 #prod.off{opacity:0; visibility:hidden; transform:translateY(12px); transition:opacity .3s var(--ease), transform .4s var(--ease), visibility 0s linear .4s}
 #prod .info-top{gap:6px}
 #prod .info-top strong{font-size:14.5px; margin-right:auto; display:flex; align-items:center}
@@ -175,7 +189,7 @@ input[type=range]{width:100%}
 #qr{background:#fff; padding:10px; border-radius:10px; width:max-content; margin-top:8px}
 #qr img, #qr canvas{display:block}
 #m-link{display:block; margin-top:8px; font-size:13px; color:var(--accent); word-break:break-all}
-#mbanner{position:absolute; left:50%; top:90px; transform:translateX(-50%); z-index:6; display:flex; gap:10px; align-items:center; padding:8px 8px 8px 14px; font-size:13.5px; max-width:calc(100% - 24px)}
+#mbanner{position:absolute; left:50%; top:124px; transform:translateX(-50%); z-index:6; display:flex; gap:10px; align-items:center; padding:8px 8px 8px 14px; font-size:13.5px; max-width:calc(100% - 24px)}
 #mbanner a{color:#fff; background:var(--accent); padding:6px 10px; border-radius:8px; text-decoration:none; font-weight:600; white-space:nowrap}
 
 /* ---------- página de celular ---------- */
@@ -183,9 +197,9 @@ body.m{overflow:auto; height:auto; background:var(--bg2)}
 html:has(body.m){height:auto}
 body.m .app{height:auto}
 body.m #view{position:sticky; top:0; height:48vh; height:48svh; z-index:2; border-bottom:1px solid var(--line)}
-body.m .topbar{top:10px; left:12px; right:12px; flex-direction:row; align-items:center; gap:8px}
+body.m .topbar{top:10px; left:12px; right:12px; display:flex; flex-direction:row; justify-content:space-between; align-items:center; gap:8px}
 body.m h1{font-size:22px}
-body.m .tools{overflow-x:auto; flex-wrap:nowrap}
+body.m .tools{flex-direction:row; overflow-x:auto; flex-wrap:nowrap; justify-content:flex-end}
 body.m .seg button{padding:6px 9px; font-size:12.5px}
 body.m .cycle{bottom:8px}
 .m-content{position:relative; z-index:1; padding:18px 16px 40px; max-width:680px; margin:0 auto}
@@ -211,11 +225,11 @@ body.m .cycle{bottom:8px}
 
 @media (max-width:900px){
   body.panel-open #view{--pw:0px}
-  .topbar{top:10px; left:12px; right:12px; flex-direction:column; gap:8px}
+  .topbar{top:10px; left:12px; right:12px; display:flex; flex-direction:column; gap:8px}
   h1{font-size:24px}
   .burger{position:absolute; top:0; right:0; width:40px; height:40px}
   .sub{display:none}
-  .tools{justify-content:flex-start; flex-wrap:nowrap; overflow-x:auto; max-width:100%}
+  .tools{flex-direction:row; justify-content:flex-start; flex-wrap:nowrap; overflow-x:auto; max-width:100%; align-self:stretch}
   .info{left:10px; right:10px; width:auto; top:auto; bottom:80px; max-height:44%; padding:14px 16px}
   .info h2{font-size:21px}
   .info dd{font-size:14px}
@@ -231,4 +245,11 @@ body.m .cycle{bottom:8px}
   #prod .big{font-size:28px}
   #mbanner{top:auto; bottom:84px}
 }
+/* ---------- modo TearHero (oculta painéis concorrentes) ---------- */
+body.hero-on #prod,
+body.hero-on #info,
+body.hero-on #cycle,
+body.hero-on #tip,
+body.hero-on #mbanner{opacity:0 !important; visibility:hidden !important; pointer-events:none !important}
+
 @media (prefers-reduced-motion:reduce){ *{transition:none !important} }
