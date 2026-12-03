@@ -7,3 +7,7 @@ __pycache__/
 Vis-o-computacional/
 
 .netlify/
+
+# Arquivos de áudio das faixas musicais (TearHero)
+*.ogg
+tear-3d/assets/tracks/**/*.mp3

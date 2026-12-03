@@ -12,8 +12,19 @@ else
     PY="python3"
 fi
 
-echo "[1/2] Iniciando Servidor Web Three.js na porta 8000..."
-python3 -m http.server 8000 --directory "$SCRIPT_DIR/Vis-o-computacional/tear-3d" > /tmp/tear_http.log 2>&1 &
+if [ -d "$SCRIPT_DIR/tear-3d" ]; then
+    WEB_DIR="$SCRIPT_DIR/tear-3d"
+else
+    WEB_DIR="$SCRIPT_DIR/Vis-o-computacional/tear-3d"
+fi
+
+# Encerra eventuais instâncias anteriores na porta 8000 para evitar servir diretório antigo
+if command -v pkill > /dev/null 2>&1; then
+    pkill -f "http\.server 8000" 2>/dev/null || true
+fi
+
+echo "[1/2] Iniciando Servidor Web Three.js na porta 8000 ($WEB_DIR)..."
+python3 -m http.server 8000 --directory "$WEB_DIR" > /tmp/tear_http.log 2>&1 &
 HTTP_PID=$!
 echo "Servidor HTTP iniciado com PID $HTTP_PID (http://localhost:8000/index.html)"
 

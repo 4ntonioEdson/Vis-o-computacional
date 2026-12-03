@@ -4,6 +4,13 @@
  * Controlado pelos sensores físicos do ESP32 (pedal_esq, batente, pedal_dir)
  * via window.loomHardwareInput e totalmente compatível com modo virtual
  * (mouse e teclado 1/A, 2/S, 3/D, Espaço, Esc).
+ *
+ * Suporta:
+ * - Fluxo em 3 etapas: Peça -> Música (ou Ritmo Livre) -> Dificuldade
+ * - Relógio único sincronizado via AudioContext.currentTime (sem drift)
+ * - Notas longas (Sustain) em perspectiva com pontuação contínua e tolerância de 150ms
+ * - Prévia de refrão em loop suave (hover + pedais) com debounce 250ms e fade 300ms
+ * - SFX estilo Guitar Hero (guitarra limpa nos acertos + ducking no erro)
  */
 (function () {
   const LANES = [
@@ -18,6 +25,7 @@
     pedal_dir: 2
   };
 
+  // Dificuldades para o modo Ritmo Livre (músicas reais usam TearHeroTracks.DIFFICULTY_PROFILES)
   const DIFFICULTIES = [
     {
       id: 'iniciante',
@@ -57,7 +65,7 @@
     }
   ];
 
-  // Bibliotecas de motivos musicais estilo Guitar Hero: pares [deslocamentoEmBatidas, trilha]
+  // Bibliotecas de motivos musicais (Modo Ritmo Livre)
   const MOTIFS = {
     iniciante: [
       { beats: 4, steps: [[0, 0], [1, 1], [2, 2], [3, 1]] },
@@ -87,16 +95,28 @@
 
   const CHORD_WINDOW_MS = 120;
   const START_GRACE_MS = 380;
+  const SUSTAIN_END_TOLERANCE_MS = 150;
+  const SUSTAIN_PTS_PER_SEC = 45;
+  const SUSTAIN_POWER_PER_SEC = 2.2;
 
   let root = null;
   let heroBtn = null;
 
   // Estado geral da aplicação TearHero
-  let state = 'IDLE'; // IDLE | SELECT_TEMPLATE | SELECT_DIFFICULTY | COUNTDOWN | PLAYING | PAUSED | RESULTS
+  // IDLE | SELECT_TEMPLATE | SELECT_TRACK | SELECT_DIFFICULTY | COUNTDOWN | PLAYING | PAUSED | RESULTS
+  let state = 'IDLE';
   let templates = [];
+  let tracks = [];
+  let tracksLoaded = false;
   let selectedTemplateIdx = 0;
+  let selectedTrackIdx = 0;
+  let hoveredTrackIdx = -1;
   let selectedDiffIdx = 0;
   let autoPower = true;
+
+  // Estado da prévia de áudio e cache de capas indisponíveis
+  let previewStatus = { playing: false, trackId: null, loading: false, error: false };
+  const failedCoverUrls = new Set();
 
   // Snapshot do estado do tear 3D antes de entrar no TearHero
   let prevLoomState = { playing: true, hardwareActive: false };
@@ -111,7 +131,11 @@
   let rafId = null;
   let lastFrameTs = 0;
   let countdownTimers = [];
+  let countdownSessionId = 0;
   let confettiPieces = [];
+
+  // Rastreamento de ponteiros ativos no canvas da pista (suporte real a sustain mouse/toque)
+  const activeCanvasPointers = new Map();
 
   // Rastreamento de chord físico (pedal_esq + pedal_dir)
   const lastPedalPressTs = { 0: -9999, 2: -9999 };
@@ -119,6 +143,12 @@
 
   function clamp(v, a, b) {
     return Math.max(a, Math.min(b, v));
+  }
+
+  function escHtml(text) {
+    return String(text == null ? '' : text).replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
   }
 
   function formatNumber(n) {
@@ -129,8 +159,30 @@
     return templates[selectedTemplateIdx] || templates[0];
   }
 
+  function getActiveTrack() {
+    if (tracks.length) {
+      return tracks[selectedTrackIdx] || tracks[0];
+    }
+    return window.TearHeroTracks
+      ? window.TearHeroTracks.FREE_MODE_TRACK
+      : { id: 'ritmo-livre', title: 'Ritmo Livre', artist: 'Modo Clássico', accentColor: '#10b981', isFreeMode: true };
+  }
+
+  function getDisplayedTrack() {
+    if (hoveredTrackIdx >= 0 && tracks[hoveredTrackIdx]) {
+      return tracks[hoveredTrackIdx];
+    }
+    return getActiveTrack();
+  }
+
   function getActiveDiff() {
-    return DIFFICULTIES[selectedDiffIdx] || DIFFICULTIES[0];
+    const base = DIFFICULTIES[selectedDiffIdx] || DIFFICULTIES[0];
+    const track = getActiveTrack();
+    if (track && !track.isFreeMode && window.TearHeroTracks && window.TearHeroTracks.DIFFICULTY_PROFILES[base.id]) {
+      const prof = window.TearHeroTracks.DIFFICULTY_PROFILES[base.id];
+      return Object.assign({}, base, prof, { bpm: track.bpm || base.bpm });
+    }
+    return base;
   }
 
   function getBaseMultiplier(combo) {
@@ -150,6 +202,46 @@
     if (accuracy >= 85) return 'A';
     if (accuracy >= 70) return 'B';
     return 'C';
+  }
+
+  function getLiveSongTimeMs(nowPerf) {
+    if (!run) return 0;
+    if (!run.isFreeMode && window.TearHeroAudio && (window.TearHeroAudio.isTrackPlaying() || window.TearHeroAudio.isTrackPaused())) {
+      return window.TearHeroAudio.getTrackTimeMs(true);
+    }
+    const now = nowPerf || performance.now();
+    return run.playClockOrigin ? Math.max(run.songTime, now - run.playClockOrigin) : run.songTime;
+  }
+
+  // Helper de capa de álbum com fallback procedural elegante (sem imagem quebrada)
+  function buildCoverMarkup(track, showTag) {
+    const accent = (track && track.accentColor) || '#3498db';
+    const initials = window.TearHeroTracks ? window.TearHeroTracks.getTrackInitials(track) : '♪';
+    const tagText = track && track.isFreeMode ? 'CLÁSSICO' : 'GUITARRA';
+    const hasValidCover = Boolean(track && track.cover && !track.isFreeMode && !failedCoverUrls.has(track.cover));
+
+    const imgHtml = hasValidCover
+      ? `<img src="${escHtml(track.cover)}" alt="Capa de ${escHtml(track.title)}" loading="lazy" data-cover-url="${escHtml(track.cover)}">`
+      : '';
+
+    return `
+      <div class="th-cover-fallback" style="--track-accent:${escHtml(accent)}">
+        <span class="th-cover-fallback-icon">${escHtml(initials)}</span>
+        ${showTag ? `<span class="th-cover-fallback-tag">${tagText}</span>` : ''}
+      </div>
+      ${imgHtml}
+    `;
+  }
+
+  function attachCoverErrorHandlers(container) {
+    if (!container) return;
+    container.querySelectorAll('img[data-cover-url]').forEach((img) => {
+      img.addEventListener('error', () => {
+        const url = img.getAttribute('data-cover-url');
+        if (url) failedCoverUrls.add(url);
+        img.remove();
+      }, { once: true });
+    });
   }
 
   // =========================================================================
@@ -181,7 +273,7 @@
       <!-- TELA 1: SELEÇÃO DE TEMPLATE -->
       <section class="th-screen th-modal-screen" id="th-screen-template" aria-label="Escolha o tecido">
         <div class="th-modal-card glass">
-          <div class="th-kicker">Etapa 1 de 2 • Catálogo de Peças</div>
+          <div class="th-kicker">Etapa 1 de 3 • Catálogo de Peças</div>
           <h2 class="th-modal-title">Escolha o que vai tecer</h2>
           <p class="th-modal-sub">Use os pedais do tear para navegar e acione o batente para confirmar.</p>
 
@@ -209,7 +301,7 @@
 
           <div class="th-modal-actions">
             <button type="button" class="th-btn-secondary" id="th-tpl-exit">← Voltar ao Tear 3D</button>
-            <button type="button" class="th-btn-primary" id="th-tpl-confirm">Escolher Ritmo ▼</button>
+            <button type="button" class="th-btn-primary" id="th-tpl-confirm">Escolher Música ▼</button>
           </div>
 
           <div class="th-pedal-legend">
@@ -220,12 +312,64 @@
         </div>
       </section>
 
-      <!-- TELA 2: SELEÇÃO DE DIFICULDADE -->
+      <!-- TELA 2: SELEÇÃO DE MÚSICA (PAINEL DIVIDIDO) -->
+      <section class="th-screen th-modal-screen" id="th-screen-track" aria-label="Escolha a música">
+        <div class="th-modal-card th-track-modal glass">
+          <div class="th-kicker">Etapa 2 de 3 • Repertório Musical</div>
+          <h2 class="th-modal-title">Escolha a música para tecer</h2>
+          <p class="th-modal-sub">Peça selecionada: <strong id="th-track-tpl-name">Tecido SENAI</strong>. Passe o cursor ou use os pedais para ouvir a prévia do refrão.</p>
+
+          <div class="th-track-split">
+            <!-- Card de Destaque à Esquerda -->
+            <div class="th-track-spotlight" id="th-track-spotlight">
+              <div class="th-spotlight-cover" id="th-spotlight-cover"></div>
+              <h3 class="th-spotlight-title" id="th-spotlight-title">Carregando…</h3>
+              <p class="th-spotlight-artist" id="th-spotlight-artist"></p>
+              <div class="th-spotlight-meta" id="th-spotlight-meta"></div>
+              <div class="th-spotlight-record" id="th-spotlight-record"></div>
+              <div class="th-preview-pill" id="th-preview-pill">
+                <span class="th-eq" id="th-spotlight-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span id="th-preview-pill-text">Prévia do refrão</span>
+              </div>
+            </div>
+
+            <!-- Lista Rolável à Direita -->
+            <div class="th-track-list-wrap">
+              <div class="th-track-list-head">
+                <span>Catálogo</span>
+                <span id="th-track-count">0 faixas</span>
+              </div>
+              <div class="th-track-list" id="th-track-list" role="listbox" aria-label="Lista de músicas"></div>
+            </div>
+          </div>
+
+          <div class="th-modal-actions">
+            <button type="button" class="th-btn-secondary" id="th-track-back">← Trocar peça</button>
+            <button type="button" class="th-btn-primary" id="th-track-confirm">Escolher Dificuldade ▼</button>
+          </div>
+
+          <div class="th-pedal-legend">
+            <span class="th-legend-pill"><span class="th-dot-0">◀</span> Pedal Esq [1/A]: Anterior</span>
+            <span class="th-legend-pill"><span class="th-dot-1">▼</span> Batente [2/S]: Confirmar</span>
+            <span class="th-legend-pill"><span class="th-dot-2">▶</span> Pedal Dir [3/D]: Próximo</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- TELA 3: SELEÇÃO DE DIFICULDADE -->
       <section class="th-screen th-modal-screen" id="th-screen-difficulty" aria-label="Escolha a dificuldade">
         <div class="th-modal-card glass">
-          <div class="th-kicker">Etapa 2 de 2 • Ritmo e Velocidade</div>
+          <div class="th-kicker">Etapa 3 de 3 • Ritmo e Velocidade</div>
           <h2 class="th-modal-title">Escolha o nível de desafio</h2>
-          <p class="th-modal-sub">Peça selecionada: <strong id="th-diff-tpl-name">Tecido SENAI</strong>. Quanto maior o ritmo, mais intensa a sequência!</p>
+          <p class="th-modal-sub">Peça: <strong id="th-diff-tpl-name">Tecido SENAI</strong>. Quanto maior o nível, maior a velocidade e densidade das notas!</p>
+
+          <div class="th-selected-track-pill" id="th-diff-track-pill">
+            <div class="th-res-track-cover" id="th-diff-track-cover"></div>
+            <div class="th-selected-track-text">
+              <strong id="th-diff-track-title">Ritmo Livre</strong>
+              <span id="th-diff-track-sub">Modo Clássico Procedural</span>
+            </div>
+          </div>
 
           <div class="th-diff-grid" id="th-diff-grid"></div>
 
@@ -238,7 +382,7 @@
           </div>
 
           <div class="th-modal-actions">
-            <button type="button" class="th-btn-secondary" id="th-diff-back">← Trocar peça</button>
+            <button type="button" class="th-btn-secondary" id="th-diff-back">← Trocar música</button>
             <button type="button" class="th-btn-primary" id="th-diff-start">Começar a Tecer! ▼</button>
           </div>
 
@@ -250,7 +394,7 @@
         </div>
       </section>
 
-      <!-- TELA 3: GAMEPLAY (COUNTDOWN + PLAYING) -->
+      <!-- TELA 4: GAMEPLAY (COUNTDOWN + PLAYING) -->
       <section class="th-screen th-play-screen" id="th-screen-play" aria-label="Pista rítmica TearHero">
         <div class="th-left-column">
           <div class="th-hud-card glass" id="th-hud-card">
@@ -285,7 +429,7 @@
             <canvas id="th-highway-canvas"></canvas>
             <div class="th-countdown-overlay" id="th-countdown-overlay">
               <div class="th-countdown-num" id="th-countdown-num">3</div>
-              <div class="th-countdown-tip">Prepare os pedais e o batente!</div>
+              <div class="th-countdown-tip" id="th-countdown-tip">Prepare os pedais e o batente!</div>
             </div>
           </div>
         </div>
@@ -309,7 +453,7 @@
         </aside>
       </section>
 
-      <!-- TELA 4: PAUSA -->
+      <!-- TELA 5: PAUSA -->
       <section class="th-screen th-pause-screen" id="th-screen-pause" aria-label="Jogo pausado">
         <div class="th-pause-card glass">
           <div class="th-kicker">Jogo Pausado</div>
@@ -317,13 +461,13 @@
           <p class="th-modal-sub">Seu progresso nesta peça está preservado.</p>
           <div class="th-pause-actions">
             <button type="button" class="th-btn-primary" id="th-resume-btn">▶ Continuar [Batente / Esc]</button>
-            <button type="button" class="th-btn-secondary" id="th-restart-btn">↻ Reiniciar peça [Pedal Esq]</button>
+            <button type="button" class="th-btn-secondary" id="th-restart-btn">↻ Reiniciar [Pedal Esq]</button>
             <button type="button" class="th-btn-secondary" id="th-pause-exit-btn">✕ Sair do TearHero [Pedal Dir]</button>
           </div>
         </div>
       </section>
 
-      <!-- TELA 5: RESULTADOS (PEÇA CONCLUÍDA 100%) -->
+      <!-- TELA 6: RESULTADOS (PEÇA CONCLUÍDA 100%) -->
       <section class="th-screen th-results-screen" id="th-screen-results" aria-label="Peça concluída">
         <canvas id="th-confetti-canvas"></canvas>
         <div class="th-results-card glass">
@@ -341,6 +485,14 @@
                   <p class="th-modal-sub" id="th-res-sub" style="margin-bottom:0">Nível Iniciante</p>
                 </div>
                 <div class="th-rank-badge rank-S" id="th-res-rank" title="Classificação final">S</div>
+              </div>
+
+              <div class="th-selected-track-pill" id="th-res-track-pill">
+                <div class="th-res-track-cover" id="th-res-track-cover"></div>
+                <div class="th-selected-track-text">
+                  <strong id="th-res-track-title">Ritmo Livre</strong>
+                  <span id="th-res-track-artist">Modo Clássico</span>
+                </div>
               </div>
 
               <div class="th-stats-grid">
@@ -371,7 +523,7 @@
               <div class="th-rank-save" id="th-rank-save" aria-live="polite"></div>
 
               <div class="th-results-actions">
-                <button type="button" class="th-btn-secondary" id="th-res-templates">◀ Peças</button>
+                <button type="button" class="th-btn-secondary" id="th-res-tracks">◀ Músicas</button>
                 <button type="button" class="th-btn-primary" id="th-res-replay">▼ Jogar Novamente</button>
                 <button type="button" class="th-btn-secondary" id="th-res-diff">▶ Dificuldade</button>
               </div>
@@ -379,7 +531,7 @@
           </div>
 
           <div class="th-pedal-legend">
-            <span class="th-legend-pill"><span class="th-dot-0">◀</span> Pedal Esq: Voltar às Peças</span>
+            <span class="th-legend-pill"><span class="th-dot-0">◀</span> Pedal Esq: Trocar Música</span>
             <span class="th-legend-pill"><span class="th-dot-1">▼</span> Batente: Jogar Novamente</span>
             <span class="th-legend-pill"><span class="th-dot-2">▶</span> Pedal Dir: Trocar Dificuldade</span>
           </div>
@@ -390,37 +542,293 @@
     // Cache de referências DOM
     const ids = [
       'th-context-chip', 'th-auto-top-btn', 'th-mute-btn', 'th-pause-btn', 'th-exit-btn',
-      'th-screen-template', 'th-screen-difficulty', 'th-screen-play', 'th-screen-pause', 'th-screen-results',
+      'th-screen-template', 'th-screen-track', 'th-screen-difficulty', 'th-screen-play', 'th-screen-pause', 'th-screen-results',
       'th-tpl-prev', 'th-tpl-next', 'th-tpl-card', 'th-tpl-thumb', 'th-tpl-cat', 'th-tpl-name',
       'th-tpl-desc', 'th-tpl-swatches', 'th-tpl-rows', 'th-tpl-counter', 'th-tpl-exit', 'th-tpl-confirm',
-      'th-diff-tpl-name', 'th-diff-grid', 'th-auto-power-chk', 'th-diff-back', 'th-diff-start',
+      'th-track-tpl-name', 'th-track-spotlight', 'th-spotlight-cover', 'th-spotlight-title', 'th-spotlight-artist',
+      'th-spotlight-meta', 'th-spotlight-record', 'th-preview-pill', 'th-spotlight-eq', 'th-preview-pill-text',
+      'th-track-count', 'th-track-list', 'th-track-back', 'th-track-confirm',
+      'th-diff-tpl-name', 'th-diff-track-pill', 'th-diff-track-cover', 'th-diff-track-title', 'th-diff-track-sub',
+      'th-diff-grid', 'th-auto-power-chk', 'th-diff-back', 'th-diff-start',
       'th-hud-card', 'th-score-val', 'th-combo-val', 'th-mult-badge',
       'th-power-pct', 'th-power-btn', 'th-power-fill', 'th-power-cta',
-      'th-highway-shell', 'th-highway-canvas', 'th-countdown-overlay', 'th-countdown-num',
+      'th-highway-shell', 'th-highway-canvas', 'th-countdown-overlay', 'th-countdown-num', 'th-countdown-tip',
       'th-preview-title', 'th-preview-pct', 'th-preview-canvas', 'th-progress-fill', 'th-preview-rows', 'th-preview-acc',
       'th-resume-btn', 'th-restart-btn', 'th-pause-exit-btn',
       'th-confetti-canvas', 'th-finished-canvas', 'th-download-btn',
-      'th-res-title', 'th-res-sub', 'th-res-rank', 'th-res-score', 'th-res-acc',
-      'th-res-maxcombo', 'th-res-powers', 'th-res-perfect', 'th-res-good', 'th-res-miss',
-      'th-res-templates', 'th-res-replay', 'th-res-diff'
+      'th-res-title', 'th-res-sub', 'th-res-rank',
+      'th-res-track-pill', 'th-res-track-cover', 'th-res-track-title', 'th-res-track-artist',
+      'th-res-score', 'th-res-acc', 'th-res-maxcombo', 'th-res-powers',
+      'th-res-perfect', 'th-res-good', 'th-res-miss', 'th-rank-save',
+      'th-res-tracks', 'th-res-replay', 'th-res-diff'
     ];
     ids.forEach((id) => {
       dom[id] = document.getElementById(id);
     });
 
+    if (window.TearHeroAudio && window.TearHeroAudio.setPreviewListener) {
+      window.TearHeroAudio.setPreviewListener(onPreviewStateChange);
+    }
+
     renderDifficultyCards();
     bindUIEvents();
   }
 
-  function renderDifficultyCards() {
-    dom['th-diff-grid'].innerHTML = DIFFICULTIES.map((d, idx) => `
-      <button type="button" class="th-diff-card${idx === selectedDiffIdx ? ' selected' : ''}" data-diff="${d.id}" data-idx="${idx}">
-        <span class="th-diff-badge">${d.badge}</span>
-        <span class="th-diff-name">${d.name}</span>
-        <span class="th-diff-bpm">${d.bpm} BPM</span>
-        <span class="th-diff-desc">${d.desc}</span>
-      </button>
-    `).join('');
+  // =========================================================================
+  // TELA DE SELEÇÃO DE MÚSICAS (SELECT_TRACK)
+  // =========================================================================
+  async function ensureTracksLoaded() {
+    if (tracksLoaded && tracks.length) return tracks;
+    if (window.TearHeroTracks) {
+      tracks = await window.TearHeroTracks.loadManifest();
+    } else {
+      tracks = [getActiveTrack()];
+    }
+    tracksLoaded = true;
+    selectedTrackIdx = clamp(selectedTrackIdx, 0, Math.max(0, tracks.length - 1));
+    return tracks;
+  }
+
+  function onPreviewStateChange(st) {
+    previewStatus = st || { playing: false, trackId: null, loading: false, error: false };
+    updatePreviewIndicators();
+  }
+
+  function updatePreviewIndicators() {
+    if (state !== 'SELECT_TRACK') return;
+    const shown = getDisplayedTrack();
+    const isPlayingShown = Boolean(previewStatus.playing && shown && previewStatus.trackId === shown.id);
+    const isLoadingShown = Boolean(previewStatus.loading && shown && previewStatus.trackId === shown.id);
+    const isErrorShown = Boolean(previewStatus.error && shown && previewStatus.trackId === shown.id);
+
+    const spot = dom['th-track-spotlight'];
+    const pill = dom['th-preview-pill'];
+    const eq = dom['th-spotlight-eq'];
+    const pillText = dom['th-preview-pill-text'];
+
+    if (spot) spot.classList.toggle('preview-playing', isPlayingShown);
+    if (eq) eq.classList.toggle('on', isPlayingShown);
+    if (pill) {
+      pill.classList.toggle('active', isPlayingShown);
+      pill.classList.toggle('error', isErrorShown);
+    }
+    if (pillText) {
+      if (shown && shown.isFreeMode) {
+        pillText.textContent = 'Groove sintetizado • 64 fileiras';
+      } else if (isPlayingShown) {
+        pillText.textContent = 'Tocando prévia do refrão';
+      } else if (isLoadingShown) {
+        pillText.textContent = 'Carregando prévia…';
+      } else if (isErrorShown) {
+        pillText.textContent = 'Áudio local indisponível (.ogg)';
+      } else {
+        pillText.textContent = 'Passe o cursor ou use os pedais para ouvir';
+      }
+    }
+
+    // Atualiza micro-equalizador no item da lista à direita
+    if (dom['th-track-list']) {
+      dom['th-track-list'].querySelectorAll('.th-track-item').forEach((item) => {
+        const tid = item.dataset.trackId;
+        const playingItem = Boolean(previewStatus.playing && previewStatus.trackId === tid);
+        const ind = item.querySelector('.th-track-item-ind');
+        if (!ind) return;
+        if (playingItem) {
+          ind.innerHTML = `<span class="th-eq on" aria-hidden="true"><i></i><i></i><i></i></span>`;
+        } else {
+          ind.textContent = item.classList.contains('selected') ? '▶' : '';
+        }
+      });
+    }
+  }
+
+  function renderTrackSpotlight(track) {
+    if (!track || !dom['th-track-spotlight']) return;
+    const accent = track.accentColor || '#3498db';
+    dom['th-track-spotlight'].style.setProperty('--track-accent', accent);
+    dom['th-spotlight-cover'].innerHTML = buildCoverMarkup(track, true);
+    attachCoverErrorHandlers(dom['th-spotlight-cover']);
+
+    dom['th-spotlight-title'].textContent = track.title;
+    if (track.isFreeMode) {
+      dom['th-spotlight-artist'].textContent = 'Modo Clássico • Groove do Tear';
+      dom['th-spotlight-meta'].innerHTML = `
+        <span class="th-meta-chip">88–138 BPM</span>
+        <span class="th-meta-chip">64 fileiras</span>
+        <span class="th-meta-chip">Ranking Oficial</span>
+      `;
+      dom['th-spotlight-record'].textContent = '';
+    } else {
+      const subParts = [track.artist];
+      if (track.album) subParts.push(track.album);
+      if (track.year) subParts.push(String(track.year));
+      dom['th-spotlight-artist'].textContent = subParts.join(' • ');
+
+      const durText = window.TearHeroTracks ? window.TearHeroTracks.formatDuration(track.durationSec) : '--:--';
+      const starsText = window.TearHeroTracks ? window.TearHeroTracks.renderStars(track.difficultyRating) : '★★★☆☆';
+      dom['th-spotlight-meta'].innerHTML = `
+        <span class="th-meta-chip">${track.bpm} BPM</span>
+        <span class="th-meta-chip">${escHtml(durText)}</span>
+        <span class="th-meta-chip stars" title="Intensidade musical">${starsText}</span>
+      `;
+
+      const best = window.TearHeroTracks ? window.TearHeroTracks.getBestTrackRecord(track.id) : null;
+      dom['th-spotlight-record'].textContent = best
+        ? `🏆 Melhor local: ${formatNumber(best.score)} pts • Rank ${best.rank} (${best.accuracy}%)`
+        : '';
+    }
+    updatePreviewIndicators();
+  }
+
+  function renderTrackList() {
+    const listEl = dom['th-track-list'];
+    if (!listEl) return;
+
+    const realCount = tracks.filter((t) => !t.isFreeMode).length;
+    dom['th-track-count'].textContent = `${realCount} ${realCount === 1 ? 'música' : 'músicas'} + Livre`;
+
+    listEl.innerHTML = tracks.map((t, idx) => {
+      const isSel = idx === selectedTrackIdx;
+      const durText = window.TearHeroTracks ? window.TearHeroTracks.formatDuration(t.durationSec) : '';
+      return `
+        <button type="button"
+          class="th-track-item${isSel ? ' selected' : ''}${t.isFreeMode ? ' free-mode' : ''}"
+          style="--track-accent:${escHtml(t.accentColor || '#3498db')}"
+          role="option"
+          aria-selected="${isSel}"
+          data-idx="${idx}"
+          data-track-id="${escHtml(t.id)}">
+          <span class="th-track-item-ind">${isSel ? '▶' : ''}</span>
+          <span class="th-track-item-cover">${buildCoverMarkup(t, false)}</span>
+          <span class="th-track-item-info">
+            <span class="th-track-item-title">${escHtml(t.title)}</span>
+            <span class="th-track-item-artist">${escHtml(t.artist)}</span>
+          </span>
+          <span class="th-track-item-meta">
+            <span class="th-track-item-bpm">${t.isFreeMode ? 'Procedural' : `${t.bpm} BPM`}</span>
+            <span>${escHtml(durText)}</span>
+          </span>
+        </button>
+      `;
+    }).join('');
+
+    attachCoverErrorHandlers(listEl);
+
+    listEl.querySelectorAll('.th-track-item').forEach((btn) => {
+      const idx = Number(btn.dataset.idx);
+      const track = tracks[idx];
+
+      btn.addEventListener('mouseenter', () => {
+        if (state !== 'SELECT_TRACK') return;
+        hoveredTrackIdx = idx;
+        renderTrackSpotlight(track);
+        if (window.TearHeroAudio) {
+          window.TearHeroAudio.schedulePreview(track, { source: 'hover' });
+        }
+      });
+
+      btn.addEventListener('click', () => {
+        if (window.TearHeroAudio) window.TearHeroAudio.unlock();
+        if (idx === selectedTrackIdx) {
+          confirmTrack();
+        } else {
+          selectedTrackIdx = idx;
+          hoveredTrackIdx = -1;
+          updateTrackSelection({ scroll: true, triggerPreview: true, source: 'focus' });
+          playSfx('ui_move');
+        }
+      });
+
+      btn.addEventListener('dblclick', () => {
+        if (window.TearHeroAudio) window.TearHeroAudio.unlock();
+        selectedTrackIdx = idx;
+        hoveredTrackIdx = -1;
+        confirmTrack();
+      });
+    });
+
+    updateTrackSelection({ scroll: false, triggerPreview: false });
+  }
+
+  function updateTrackSelection(opts) {
+    const options = opts || {};
+    if (!tracks.length) return;
+    selectedTrackIdx = ((selectedTrackIdx % tracks.length) + tracks.length) % tracks.length;
+    const track = getActiveTrack();
+
+    const listEl = dom['th-track-list'];
+    if (listEl) {
+      let activeItem = null;
+      listEl.querySelectorAll('.th-track-item').forEach((btn) => {
+        const isSel = Number(btn.dataset.idx) === selectedTrackIdx;
+        btn.classList.toggle('selected', isSel);
+        btn.setAttribute('aria-selected', String(isSel));
+        if (isSel) activeItem = btn;
+      });
+      if (options.scroll && activeItem && typeof activeItem.scrollIntoView === 'function') {
+        activeItem.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+    }
+
+    renderTrackSpotlight(getDisplayedTrack());
+
+    if (state === 'SELECT_TRACK') {
+      const tpl = getActiveTemplate();
+      dom['th-context-chip'].textContent = `2/3 • ${tpl ? tpl.name : 'Peça'} • ${track.title}`;
+    }
+
+    if (options.triggerPreview && window.TearHeroAudio) {
+      window.TearHeroAudio.schedulePreview(track, { source: options.source || 'focus' });
+    }
+  }
+
+  function stepTrack(dir) {
+    if (!tracks.length) return;
+    hoveredTrackIdx = -1;
+    selectedTrackIdx = (selectedTrackIdx + dir + tracks.length) % tracks.length;
+    playSfx('ui_move');
+    updateTrackSelection({ scroll: true, triggerPreview: true, source: 'focus' });
+  }
+
+  function confirmTrack() {
+    if (!tracks.length) return;
+    if (window.TearHeroAudio) window.TearHeroAudio.stopPreview(150);
+    playSfx('ui_confirm');
+    setScreen('SELECT_DIFFICULTY');
+  }
+
+  // =========================================================================
+  // TELA DE DIFICULDADE (SELECT_DIFFICULTY)
+  // =========================================================================
+  function renderDifficultyCards(chartForTrack) {
+    const track = getActiveTrack();
+    const isTrackMode = Boolean(track && !track.isFreeMode);
+
+    dom['th-diff-grid'].innerHTML = DIFFICULTIES.map((d, idx) => {
+      let metricText = `${d.bpm} BPM`;
+      let descText = d.desc;
+
+      if (isTrackMode && window.TearHeroTracks) {
+        const prof = window.TearHeroTracks.DIFFICULTY_PROFILES[d.id] || d;
+        descText = prof.desc || d.desc;
+        if (chartForTrack) {
+          const built = window.TearHeroTracks.buildDifficultyChart(chartForTrack, d.id);
+          const sustTxt = built.stats.sustains > 0 ? ` • ${built.stats.sustains} longas` : '';
+          metricText = `${built.stats.total} notas${sustTxt}`;
+        } else {
+          metricText = `${prof.densityLabel} • ${prof.speedLabel}`;
+        }
+      }
+
+      return `
+        <button type="button" class="th-diff-card${idx === selectedDiffIdx ? ' selected' : ''}" data-diff="${d.id}" data-idx="${idx}">
+          <span class="th-diff-badge">${d.badge}</span>
+          <span class="th-diff-name">${d.name}</span>
+          <span class="th-diff-bpm">${escHtml(metricText)}</span>
+          <span class="th-diff-desc">${escHtml(descText)}</span>
+        </button>
+      `;
+    }).join('');
 
     dom['th-diff-grid'].querySelectorAll('.th-diff-card').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -441,13 +849,30 @@
     dom['th-diff-grid'].querySelectorAll('.th-diff-card').forEach((btn) => {
       btn.classList.toggle('selected', Number(btn.dataset.idx) === selectedDiffIdx);
     });
-    const tpl = getActiveTemplate();
+    const track = getActiveTrack();
     const diff = getActiveDiff();
     if (state === 'SELECT_DIFFICULTY') {
-      dom['th-context-chip'].textContent = `${tpl.name} • ${diff.name}`;
+      dom['th-context-chip'].textContent = `3/3 • ${track.title} • ${diff.name}`;
     }
   }
 
+  function renderDifficultyTrackSummary() {
+    const track = getActiveTrack();
+    if (!track) return;
+    dom['th-diff-track-cover'].innerHTML = buildCoverMarkup(track, false);
+    attachCoverErrorHandlers(dom['th-diff-track-cover']);
+    dom['th-diff-track-title'].textContent = track.title;
+    if (track.isFreeMode) {
+      dom['th-diff-track-sub'].textContent = 'Modo Clássico • 64 fileiras • Groove sintetizado';
+    } else {
+      const dur = window.TearHeroTracks ? window.TearHeroTracks.formatDuration(track.durationSec) : '';
+      dom['th-diff-track-sub'].textContent = `${track.artist} • ${track.bpm} BPM • ${dur}`;
+    }
+  }
+
+  // =========================================================================
+  // TELA DE TEMPLATES (SELECT_TEMPLATE)
+  // =========================================================================
   function renderTemplateCarousel() {
     templates = window.TearHeroTemplates ? window.TearHeroTemplates.getAll() : [];
     if (!templates.length) return;
@@ -490,6 +915,20 @@
     const isMuted = window.TearHeroAudio ? window.TearHeroAudio.isMuted() : false;
     dom['th-mute-btn'].setAttribute('aria-pressed', String(isMuted));
     dom['th-mute-btn'].textContent = isMuted ? '🔇 Mudo' : '🔊 Som';
+  }
+
+  function releaseAllCanvasPointers() {
+    if (!activeCanvasPointers.size) return;
+    const lanesToRelease = new Set(activeCanvasPointers.values());
+    activeCanvasPointers.clear();
+    lanesToRelease.forEach((laneIdx) => {
+      const sensor = LANES[laneIdx] && LANES[laneIdx].id;
+      if (sensor && window.loomHardwareInput) {
+        window.loomHardwareInput.emit(sensor, 'release');
+      } else if (run) {
+        run.laneHeld[laneIdx] = false;
+      }
+    });
   }
 
   function bindUIEvents() {
@@ -545,10 +984,29 @@
       }
     });
 
+    // Seleção de música
+    dom['th-track-list'].addEventListener('mouseleave', () => {
+      if (state !== 'SELECT_TRACK') return;
+      hoveredTrackIdx = -1;
+      renderTrackSpotlight(getActiveTrack());
+      if (window.TearHeroAudio) {
+        window.TearHeroAudio.cancelHoverPreview();
+      }
+    });
+    dom['th-track-back'].addEventListener('click', () => {
+      if (window.TearHeroAudio) window.TearHeroAudio.stopPreview(150);
+      playSfx('ui_move');
+      setScreen('SELECT_TEMPLATE');
+    });
+    dom['th-track-confirm'].addEventListener('click', () => {
+      if (window.TearHeroAudio) window.TearHeroAudio.unlock();
+      confirmTrack();
+    });
+
     // Seleção de dificuldade
     dom['th-diff-back'].addEventListener('click', () => {
       playSfx('ui_move');
-      setScreen('SELECT_TEMPLATE');
+      setScreen('SELECT_TRACK');
     });
     dom['th-diff-start'].addEventListener('click', () => {
       if (window.TearHeroAudio) window.TearHeroAudio.unlock();
@@ -560,23 +1018,53 @@
       if (state === 'PLAYING') activateTearPower();
     });
 
-    // Clique / toque direto nos receptores da pista rítmica
-    dom['th-highway-canvas'].addEventListener('pointerdown', (e) => {
+    // Clique / toque direto na pista rítmica com rastreamento real de pointerId (suporta Sustain!)
+    const hwCanvas = dom['th-highway-canvas'];
+    hwCanvas.addEventListener('pointerdown', (e) => {
       if (state !== 'PLAYING') return;
       if (window.TearHeroAudio) window.TearHeroAudio.unlock();
-      const rect = dom['th-highway-canvas'].getBoundingClientRect();
+      const rect = hwCanvas.getBoundingClientRect();
       const rx = (e.clientX - rect.left) / rect.width;
       const laneIdx = rx < 0.36 ? 0 : rx > 0.64 ? 2 : 1;
       const sensor = LANES[laneIdx].id;
-      if (window.loomHardwareInput) {
-        window.loomHardwareInput.emit(sensor, 'press');
-        setTimeout(() => {
-          if (window.loomHardwareInput) window.loomHardwareInput.emit(sensor, 'release');
-        }, 120);
-      } else {
-        handleGameplaySensorPress(laneIdx, performance.now(), {});
+
+      try { hwCanvas.setPointerCapture(e.pointerId); } catch (_) {}
+      const alreadyHeldByCanvas = Array.from(activeCanvasPointers.values()).includes(laneIdx);
+      activeCanvasPointers.set(e.pointerId, laneIdx);
+
+      if (!alreadyHeldByCanvas) {
+        if (window.loomHardwareInput) {
+          window.loomHardwareInput.emit(sensor, 'press');
+        } else {
+          handleGameplaySensorPress(laneIdx, performance.now(), {});
+        }
       }
     });
+
+    const handleCanvasPointerEnd = (e) => {
+      if (!activeCanvasPointers.has(e.pointerId)) return;
+      const laneIdx = activeCanvasPointers.get(e.pointerId);
+      activeCanvasPointers.delete(e.pointerId);
+      try {
+        if (hwCanvas.hasPointerCapture && hwCanvas.hasPointerCapture(e.pointerId)) {
+          hwCanvas.releasePointerCapture(e.pointerId);
+        }
+      } catch (_) {}
+
+      const stillHeldByCanvas = Array.from(activeCanvasPointers.values()).includes(laneIdx);
+      if (!stillHeldByCanvas) {
+        const sensor = LANES[laneIdx].id;
+        if (window.loomHardwareInput) {
+          window.loomHardwareInput.emit(sensor, 'release');
+        } else if (run) {
+          run.laneHeld[laneIdx] = false;
+          releaseSustain(laneIdx, getLiveSongTimeMs(performance.now()));
+        }
+      }
+    };
+
+    hwCanvas.addEventListener('pointerup', handleCanvasPointerEnd);
+    hwCanvas.addEventListener('pointercancel', handleCanvasPointerEnd);
 
     // Pausa
     dom['th-resume-btn'].addEventListener('click', resumeRun);
@@ -586,9 +1074,9 @@
     });
 
     // Resultados
-    dom['th-res-templates'].addEventListener('click', () => {
+    dom['th-res-tracks'].addEventListener('click', () => {
       playSfx('ui_move');
-      setScreen('SELECT_TEMPLATE');
+      setScreen('SELECT_TRACK');
     });
     dom['th-res-replay'].addEventListener('click', () => {
       playSfx('ui_confirm');
@@ -610,16 +1098,24 @@
   }
 
   function setScreen(nextState) {
+    const prevState = state;
     state = nextState;
     clearCountdownTimers();
 
+    if (prevState === 'SELECT_TRACK' && nextState !== 'SELECT_TRACK') {
+      hoveredTrackIdx = -1;
+      if (window.TearHeroAudio) window.TearHeroAudio.stopPreview(150);
+    }
+
     const showTemplate = state === 'SELECT_TEMPLATE';
+    const showTrack = state === 'SELECT_TRACK';
     const showDiff = state === 'SELECT_DIFFICULTY';
     const showPlay = state === 'COUNTDOWN' || state === 'PLAYING' || state === 'PAUSED';
     const showPause = state === 'PAUSED';
     const showResults = state === 'RESULTS';
 
     dom['th-screen-template'].classList.toggle('active', showTemplate);
+    dom['th-screen-track'].classList.toggle('active', showTrack);
     dom['th-screen-difficulty'].classList.toggle('active', showDiff);
     dom['th-screen-play'].classList.toggle('active', showPlay);
     dom['th-screen-pause'].classList.toggle('active', showPause);
@@ -629,27 +1125,68 @@
     dom['th-pause-btn'].textContent = state === 'PAUSED' ? '▶ Retomar' : '⏸ Pausar';
 
     if (showTemplate) {
-      if (window.TearHeroAudio) window.TearHeroAudio.stopGroove();
+      if (window.TearHeroAudio) {
+        window.TearHeroAudio.stopGroove();
+        window.TearHeroAudio.stopTrack();
+      }
       renderTemplateCarousel();
-      dom['th-context-chip'].textContent = '1/2 • Escolha a peça';
+      dom['th-context-chip'].textContent = '1/3 • Escolha a peça';
       updateHwGuide('Pedal Esq/Dir navegam • Batente confirma');
+    } else if (showTrack) {
+      if (window.TearHeroAudio) {
+        window.TearHeroAudio.stopGroove();
+        window.TearHeroAudio.stopTrack();
+      }
+      const tpl = getActiveTemplate();
+      dom['th-track-tpl-name'].textContent = tpl ? tpl.name : 'Peça';
+      dom['th-context-chip'].textContent = '2/3 • Escolha a música';
+      updateHwGuide('Pedal Esq/Dir escolhem música • Batente confirma');
+
+      ensureTracksLoaded().then(() => {
+        if (state !== 'SELECT_TRACK') return;
+        renderTrackList();
+        const activeTrack = getActiveTrack();
+        if (activeTrack && !activeTrack.isFreeMode && window.TearHeroAudio) {
+          window.TearHeroAudio.schedulePreview(activeTrack, { source: 'focus' });
+        }
+      });
     } else if (showDiff) {
-      if (window.TearHeroAudio) window.TearHeroAudio.stopGroove();
+      if (window.TearHeroAudio) {
+        window.TearHeroAudio.stopGroove();
+        window.TearHeroAudio.stopTrack();
+      }
       const tpl = getActiveTemplate();
-      dom['th-diff-tpl-name'].textContent = tpl.name;
+      const track = getActiveTrack();
+      dom['th-diff-tpl-name'].textContent = tpl ? tpl.name : 'Peça';
+      renderDifficultyTrackSummary();
+      renderDifficultyCards(null);
       updateDifficultySelection();
-      updateHwGuide('Pedal Esq/Dir escolhem ritmo • Batente inicia');
+      updateHwGuide('Pedal Esq/Dir escolhem nível • Batente inicia');
+
+      if (track && !track.isFreeMode && window.TearHeroTracks) {
+        window.TearHeroTracks.loadChart(track).then((chart) => {
+          if (state === 'SELECT_DIFFICULTY' && getActiveTrack().id === track.id) {
+            renderDifficultyCards(chart);
+            updateDifficultySelection();
+          }
+        }).catch(() => {});
+      }
     } else if (state === 'PLAYING') {
-      const tpl = getActiveTemplate();
+      const track = getActiveTrack();
       const diff = getActiveDiff();
-      dom['th-context-chip'].textContent = `${tpl.name} • ${diff.name} (${diff.bpm} BPM)`;
+      if (track && !track.isFreeMode) {
+        dom['th-context-chip'].textContent = `${track.title} • ${diff.name}`;
+      } else {
+        const tpl = getActiveTemplate();
+        dom['th-context-chip'].textContent = `${tpl.name} • ${diff.name} (${diff.bpm} BPM)`;
+      }
       updateHwGuide('TearHero: 1/A Esq • 2/S Batente • 3/D Dir');
     } else if (state === 'PAUSED') {
       dom['th-context-chip'].textContent = 'Pausado';
       updateHwGuide('Pausado — Batente continua • Pedal Esq reinicia');
     } else if (showResults) {
       dom['th-context-chip'].textContent = 'Peça Concluída!';
-      updateHwGuide('Esq: Peças • Batente: Jogar de novo • Dir: Nível');
+      updateHwGuide('Esq: Músicas • Batente: Jogar de novo • Dir: Nível');
     }
   }
 
@@ -676,7 +1213,7 @@
   function confirmTemplate() {
     if (!templates.length) return;
     playSfx('ui_confirm');
-    setScreen('SELECT_DIFFICULTY');
+    setScreen('SELECT_TRACK');
   }
 
   function stepDifficulty(dir) {
@@ -691,11 +1228,13 @@
   }
 
   // =========================================================================
-  // GERADOR DE PADRÕES LIVRES ESTILO GUITAR HERO
+  // CRIAÇÃO DA PARTIDA (MODO MÚSICA REAL & RITMO LIVRE)
   // =========================================================================
-  function createRunState() {
+  function createRunState(trackData) {
     const tpl = getActiveTemplate();
+    const track = getActiveTrack();
     const diff = getActiveDiff();
+    const isFreeMode = Boolean(!track || track.isFreeMode || !trackData);
 
     weaver = window.TearHeroTemplates.createWeaveRenderer(tpl);
     if (window.loomHardware && window.loomHardware.setClothTextureCanvas) {
@@ -703,13 +1242,50 @@
       if (clothHandle) clothHandle.markClothDirty();
     }
 
-    const beatMs = 60000 / diff.bpm;
+    const beatMs = 60000 / (diff.bpm || 112);
+
+    let initialNotes = [];
+    let phraseStats = Object.create(null);
+    let beatGrid = null;
+    let effectiveEndMs = 0;
+    let leadInSec = 0;
+    let rowsPerChartNote = 1;
+    let totalChartNotes = 0;
+
+    if (!isFreeMode) {
+      const built = window.TearHeroTracks.buildDifficultyChart(trackData.chart, diff.id);
+      initialNotes = built.notes;
+      phraseStats = built.phraseStats;
+      totalChartNotes = Math.max(1, initialNotes.length);
+      rowsPerChartNote = weaver.getTotalRows() / totalChartNotes;
+
+      const rawDurMs = trackData.durationMs || ((track.durationSec || 180) * 1000);
+      effectiveEndMs = (trackData.chart.endTimeMs && trackData.chart.endTimeMs > 0)
+        ? Math.min(rawDurMs, trackData.chart.endTimeMs)
+        : rawDurMs;
+      leadInSec = Math.max(1.8, (diff.travelMs || 1450) / 1000);
+      beatGrid = window.TearHeroTracks.buildBeatGrid(trackData.chart, effectiveEndMs);
+    }
+
     run = {
       template: tpl,
+      track,
+      isFreeMode,
+      chart: isFreeMode ? null : trackData.chart,
+      trackBuffer: isFreeMode ? null : trackData.buffer,
+      leadInSec,
+      effectiveEndMs,
+      usedEarlyEndTime: Boolean(!isFreeMode && trackData.chart.endTimeMs && trackData.chart.endTimeMs < (trackData.durationMs - 400)),
+      endFadeTriggered: false,
+      totalChartNotes,
+      rowsPerChartNote,
       diff,
       beatMs,
-      songTime: 0,
+      beatGrid,
+      beatGridCursor: 0,
+      songTime: isFreeMode ? 0 : (-leadInSec * 1000 - (trackData.chart.offsetMs || 0)),
       playClockOrigin: 0,
+      playStartedPerfMs: 0,
       pausedAt: 0,
       score: 0,
       combo: 0,
@@ -721,14 +1297,16 @@
       powerActive: false,
       powersUsed: 0,
       lastBaseMult: 1,
-      notes: [],
-      nextNoteId: 1,
+      notes: initialNotes,
+      activeSustains: [null, null, null],
+      sustain3dPulseTimer: [0, 0, 0],
+      nextNoteId: initialNotes.length + 1,
       nextPhraseId: 1,
       motifCounter: 0,
-      genCursorMs: 1400, // 1.4s inicial para a primeira nota descer suavemente
+      genCursorMs: 1400,
       lastLaneTime: [-9999, -9999, -9999],
       lastAnyNoteTime: -9999,
-      phraseStats: Object.create(null),
+      phraseStats,
       // Efeitos visuais na pista
       particles: [],
       shockwaves: [],
@@ -740,13 +1318,15 @@
       highwayPulse: 0
     };
 
-    ensureNotesAhead(6500);
+    if (isFreeMode) {
+      ensureNotesAhead(6500);
+    }
     updateHUD();
     syncPreviewCanvas();
   }
 
   function ensureNotesAhead(targetMs) {
-    if (!run) return;
+    if (!run || !run.isFreeMode) return;
     const diff = run.diff;
     const pool = MOTIFS[diff.id] || MOTIFS.artesao;
     const beatMs = run.beatMs;
@@ -766,11 +1346,10 @@
         let lane = motif.steps[i][1];
         if (mirror) lane = 2 - lane;
 
-        let t = baseTime + beatOffset * beatMs;
+        const t = baseTime + beatOffset * beatMs;
 
         // Proteção contra o debounce físico de 50ms do ESP32 (mesma trilha >= 220ms)
         if (t - run.lastLaneTime[lane] < diff.minSameLaneMs) {
-          // Alterna para uma trilha vizinha livre em vez de descartar o ritmo
           const altLanes = [0, 1, 2].filter((l) => l !== lane && (t - run.lastLaneTime[l] >= diff.minSameLaneMs));
           if (altLanes.length) {
             lane = altLanes[(run.motifCounter + i) % altLanes.length];
@@ -787,8 +1366,17 @@
           id: run.nextNoteId++,
           time: t,
           lane,
+          duration: 0,
+          endTime: t,
+          isSustain: false,
           hit: false,
           missed: false,
+          holding: false,
+          holdCompleted: false,
+          holdReleasedEarly: false,
+          holdProgressMs: 0,
+          sustainScoreCarry: 0,
+          sustainSparkTimer: 0,
           phraseId: inPhrase ? phraseId : 0
         });
         if (inPhrase) phraseCount++;
@@ -809,8 +1397,20 @@
   // =========================================================================
   // CONTAGEM REGRESSIVA, LOOP PRINCIPAL, PAUSA E ENCERRAMENTO
   // =========================================================================
-  function startCountdown() {
-    createRunState();
+  async function startCountdown() {
+    const session = ++countdownSessionId;
+    clearCountdownTimers();
+    releaseAllCanvasPointers();
+
+    if (window.TearHeroAudio) {
+      window.TearHeroAudio.stopPreview(100);
+      window.TearHeroAudio.stopGroove();
+      window.TearHeroAudio.stopTrack();
+    }
+
+    const track = getActiveTrack();
+    const isRealTrack = Boolean(track && !track.isFreeMode);
+
     setScreen('COUNTDOWN');
     resizeHighwayCanvas();
     if (window.loomHardware && window.loomHardware.setHeroGlow) {
@@ -819,14 +1419,59 @@
 
     const overlay = dom['th-countdown-overlay'];
     const numEl = dom['th-countdown-num'];
+    const tipEl = dom['th-countdown-tip'];
     overlay.classList.add('show');
+
+    let loadedTrackData = null;
+
+    if (isRealTrack) {
+      const cached = window.TearHeroAudio && window.TearHeroAudio.hasTrackBuffer && window.TearHeroAudio.hasTrackBuffer(track.id);
+      if (!cached) {
+        numEl.textContent = '♪';
+        numEl.classList.remove('go');
+        tipEl.innerHTML = `<span class="th-countdown-loading"><span class="th-spinner"></span>Decodificando ${escHtml(track.title)}…</span>`;
+      }
+      try {
+        const [chart, audioRes] = await Promise.all([
+          window.TearHeroTracks.loadChart(track),
+          window.TearHeroAudio.loadTrackBuffer(track.id, track.audio)
+        ]);
+        if (session !== countdownSessionId || state !== 'COUNTDOWN') return;
+        loadedTrackData = {
+          chart,
+          buffer: audioRes.buffer,
+          durationMs: audioRes.durationMs
+        };
+      } catch (err) {
+        console.error('[TEAR HERO LOAD TRACK]', err);
+        if (session !== countdownSessionId || state !== 'COUNTDOWN') return;
+        numEl.textContent = '!';
+        numEl.classList.remove('go');
+        tipEl.textContent = `Áudio "${track.title}" indisponível localmente. Voltando ao catálogo…`;
+        const backTid = setTimeout(() => {
+          if (session === countdownSessionId && state === 'COUNTDOWN') {
+            overlay.classList.remove('show');
+            setScreen('SELECT_TRACK');
+          }
+        }, 2100);
+        countdownTimers.push(backTid);
+        return;
+      }
+    }
+
+    if (session !== countdownSessionId || state !== 'COUNTDOWN') return;
+
+    createRunState(loadedTrackData);
+    tipEl.textContent = isRealTrack
+      ? `${track.title} — ${track.artist} • Prepare os pedais e o batente!`
+      : 'Prepare os pedais e o batente!';
 
     const steps = ['3', '2', '1', 'TECER!'];
     const stepMs = 620;
 
     steps.forEach((label, idx) => {
       const tid = setTimeout(() => {
-        if (state !== 'COUNTDOWN') return;
+        if (session !== countdownSessionId || state !== 'COUNTDOWN') return;
         numEl.textContent = label;
         numEl.classList.toggle('go', label === 'TECER!');
         numEl.style.animation = 'none';
@@ -838,13 +1483,23 @@
     });
 
     const startTid = setTimeout(() => {
-      if (state !== 'COUNTDOWN') return;
+      if (session !== countdownSessionId || state !== 'COUNTDOWN' || !run) return;
       overlay.classList.remove('show');
       setScreen('PLAYING');
       lastFrameTs = performance.now();
-      if (run) run.playClockOrigin = lastFrameTs - run.songTime;
-      if (window.TearHeroAudio) {
-        window.TearHeroAudio.startGroove(run.diff.bpm);
+      run.playStartedPerfMs = lastFrameTs;
+
+      if (run.isFreeMode) {
+        run.playClockOrigin = lastFrameTs - run.songTime;
+        if (window.TearHeroAudio) {
+          window.TearHeroAudio.startGroove(run.diff.bpm);
+        }
+      } else if (window.TearHeroAudio && run.trackBuffer) {
+        window.TearHeroAudio.startTrack(run.trackBuffer, {
+          leadInSec: run.leadInSec,
+          offsetMs: (run.chart && run.chart.offsetMs) || 0,
+          endTimeMs: run.effectiveEndMs
+        });
       }
     }, steps.length * stepMs);
     countdownTimers.push(startTid);
@@ -854,8 +1509,19 @@
 
   function pauseRun() {
     if (state !== 'PLAYING') return;
-    if (run) run.pausedAt = performance.now();
-    if (window.TearHeroAudio) window.TearHeroAudio.stopGroove();
+    releaseAllCanvasPointers();
+    if (run) {
+      if (run.isFreeMode) {
+        run.pausedAt = performance.now();
+        run.songTime = Math.max(run.songTime, run.pausedAt - run.playClockOrigin);
+        if (window.TearHeroAudio) window.TearHeroAudio.stopGroove();
+      } else {
+        if (window.TearHeroAudio) {
+          window.TearHeroAudio.pauseTrack();
+          run.songTime = window.TearHeroAudio.getTrackTimeMs(true);
+        }
+      }
+    }
     if (window.loomHardware && window.loomHardware.setHeroGlow) {
       window.loomHardware.setHeroGlow(false);
     }
@@ -866,16 +1532,31 @@
     if (state !== 'PAUSED' || !run) return;
     playSfx('ui_confirm');
     const now = performance.now();
-    if (run.pausedAt > 0) {
-      run.playClockOrigin += (now - run.pausedAt);
-      run.pausedAt = 0;
-    }
-    setScreen('PLAYING');
-    lastFrameTs = now;
-    if (window.TearHeroAudio) {
-      window.TearHeroAudio.startGroove(run.diff.bpm);
+
+    if (run.isFreeMode) {
+      if (run.pausedAt > 0) {
+        run.playClockOrigin += (now - run.pausedAt);
+        run.pausedAt = 0;
+      }
+      if (window.TearHeroAudio) {
+        window.TearHeroAudio.startGroove(run.diff.bpm);
+        window.TearHeroAudio.setPowerMode(run.powerActive);
+      }
+    } else if (window.TearHeroAudio) {
+      window.TearHeroAudio.resumeTrack();
       window.TearHeroAudio.setPowerMode(run.powerActive);
     }
+
+    // Sincroniza estado de sustains caso o jogador tenha soltado o pedal durante a pausa
+    const liveSongTime = getLiveSongTimeMs(now);
+    for (let l = 0; l < 3; l++) {
+      if (run.activeSustains[l] && !run.laneHeld[l]) {
+        releaseSustain(l, liveSongTime);
+      }
+    }
+
+    setScreen('PLAYING');
+    lastFrameTs = now;
     if (run.powerActive && window.loomHardware && window.loomHardware.setHeroGlow) {
       window.loomHardware.setHeroGlow(true);
     }
@@ -884,9 +1565,18 @@
 
   function finishRun() {
     if (!run) return;
+    releaseAllCanvasPointers();
     run.powerActive = false;
+
     if (window.TearHeroAudio) {
       window.TearHeroAudio.stopGroove();
+      if (!run.isFreeMode) {
+        if (run.usedEarlyEndTime) {
+          window.TearHeroAudio.fadeOutTrack(600);
+        } else {
+          window.TearHeroAudio.stopTrack();
+        }
+      }
       window.TearHeroAudio.play('victory');
     }
     if (window.loomHardware && window.loomHardware.setHeroGlow) {
@@ -898,7 +1588,24 @@
     const rank = computeRank(accuracy);
 
     dom['th-res-title'].textContent = run.template.name;
-    dom['th-res-sub'].textContent = `Nível ${run.diff.name} (${run.diff.bpm} BPM)`;
+    dom['th-res-sub'].textContent = run.isFreeMode
+      ? `Nível ${run.diff.name} (${run.diff.bpm} BPM)`
+      : `Nível ${run.diff.name} • ${run.track.bpm} BPM`;
+
+    // Miniatura da capa + metadados da música na tela de Resultados
+    if (dom['th-res-track-cover']) {
+      dom['th-res-track-cover'].innerHTML = buildCoverMarkup(run.track, false);
+      attachCoverErrorHandlers(dom['th-res-track-cover']);
+    }
+    if (dom['th-res-track-title']) {
+      dom['th-res-track-title'].textContent = run.track ? run.track.title : 'Ritmo Livre';
+    }
+    if (dom['th-res-track-artist']) {
+      dom['th-res-track-artist'].textContent = run.isFreeMode
+        ? 'Modo Clássico • 64 fileiras'
+        : `${run.track.artist}${run.track.year ? ' • ' + run.track.year : ''}`;
+    }
+
     dom['th-res-rank'].textContent = rank;
     dom['th-res-rank'].className = `th-rank-badge rank-${rank}`;
     dom['th-res-score'].textContent = formatNumber(run.score);
@@ -914,20 +1621,72 @@
       weaver.drawFinishedMockup(dom['th-finished-canvas']);
     }
 
+    if (dom['th-rank-save']) {
+      dom['th-rank-save'].innerHTML = '';
+    }
+
     spawnConfetti();
     setScreen('RESULTS');
     ensureLoopRunning();
 
-    // Avisa a página (conta e ranking) que a peça foi concluída
-    try {
-      window.dispatchEvent(new CustomEvent('tearhero:fim', { detail: {
-        dificuldade: run.diff.id, nivel: run.diff.name, peca: run.template.name,
-        pontos: run.score, perfeitos: run.perfects,
-        bons: run.goods, erros: run.misses, comboMax: run.maxCombo, powers: run.powersUsed,
-        precisao: accuracy, nota: rank, duracao: Math.max(5, Math.round((run.songTime || 0) / 1000))
-      } }));
-    } catch (err) {
-      console.error('[TEAR HERO FIM]', err);
+    // Persistência de recorde: Ritmo Livre -> Ranking global Supabase; Música Real -> Recorde local por música
+    if (run.isFreeMode) {
+      try {
+        window.dispatchEvent(new CustomEvent('tearhero:fim', {
+          detail: {
+            dificuldade: run.diff.id,
+            nivel: run.diff.name,
+            peca: run.template.name,
+            pontos: run.score,
+            perfeitos: run.perfects,
+            bons: run.goods,
+            erros: run.misses,
+            comboMax: run.maxCombo,
+            powers: run.powersUsed,
+            precisao: accuracy,
+            nota: rank,
+            duracao: Math.max(5, Math.round((run.songTime || 0) / 1000))
+          }
+        }));
+      } catch (err) {
+        console.error('[TEAR HERO FIM]', err);
+      }
+    } else {
+      const rec = window.TearHeroTracks
+        ? window.TearHeroTracks.saveTrackRecord(run.track.id, run.diff.id, {
+            score: run.score,
+            accuracy,
+            rank,
+            maxCombo: run.maxCombo
+          })
+        : { isNewBest: false, best: null };
+
+      if (dom['th-rank-save'] && rec.best) {
+        dom['th-rank-save'].innerHTML = rec.isNewBest
+          ? `<span>🏆 <b>Novo recorde nesta música</b> (${escHtml(run.diff.name)})! Salvo neste navegador.</span>`
+          : `<span>Melhor nesta música (${escHtml(run.diff.name)}): <b>${formatNumber(rec.best.score)} pts</b> • Rank ${escHtml(rec.best.rank)}</span>`;
+      }
+      try {
+        window.dispatchEvent(new CustomEvent('tearhero:track-fim', {
+          detail: {
+            trackId: run.track.id,
+            title: run.track.title,
+            artist: run.track.artist,
+            dificuldade: run.diff.id,
+            nivel: run.diff.name,
+            peca: run.template.name,
+            pontos: run.score,
+            perfeitos: run.perfects,
+            bons: run.goods,
+            erros: run.misses,
+            comboMax: run.maxCombo,
+            powers: run.powersUsed,
+            precisao: accuracy,
+            nota: rank,
+            duracao: Math.max(5, Math.round((run.effectiveEndMs || 0) / 1000))
+          }
+        }));
+      } catch (_) {}
     }
   }
 
@@ -936,7 +1695,8 @@
     if (!canvas || !run) return;
     try {
       const link = document.createElement('a');
-      link.download = `tear-hero-${run.template.id || 'peca'}.png`;
+      const trackSlug = run.track && !run.isFreeMode ? `-${run.track.id}` : '';
+      link.download = `tear-hero-${run.template.id || 'peca'}${trackSlug}.png`;
       link.href = canvas.toDataURL('image/png');
       document.body.appendChild(link);
       link.click();
@@ -948,7 +1708,7 @@
   }
 
   // =========================================================================
-  // PONTUAÇÃO, TEAR POWER & ACERTO / ERRO
+  // PONTUAÇÃO, TEAR POWER, SUSTAINS & ACERTO / ERRO
   // =========================================================================
   function activateTearPower() {
     if (!run || run.powerActive || run.tearPower < 50) return false;
@@ -979,6 +1739,75 @@
     updateHUD();
   }
 
+  function completeSustain(note, laneIdx) {
+    if (!run || !note || !note.holding) return;
+    const remMs = Math.max(0, note.duration - note.holdProgressMs);
+    if (remMs > 0) {
+      const bonus = (remMs / 1000) * SUSTAIN_PTS_PER_SEC * getEffectiveMultiplier();
+      note.sustainScoreCarry += bonus;
+      const whole = Math.floor(note.sustainScoreCarry);
+      if (whole > 0) {
+        run.score += whole;
+        note.sustainScoreCarry -= whole;
+      }
+      note.holdProgressMs = note.duration;
+    }
+
+    note.holding = false;
+    note.holdCompleted = true;
+    if (run.activeSustains[laneIdx] === note) {
+      run.activeSustains[laneIdx] = null;
+    }
+
+    // Burst final de partículas ao completar a nota longa
+    const m = getHighwayMetrics();
+    const pos = projectLanePoint(laneIdx, 1, m);
+    const lane = LANES[laneIdx];
+    run.shockwaves.push({
+      x: pos.x,
+      y: pos.y,
+      r: 16,
+      maxR: 54,
+      alpha: 0.9,
+      color: run.powerActive ? '#fde047' : lane.glow
+    });
+    for (let i = 0; i < 14; i++) {
+      const ang = -Math.PI * (0.1 + Math.random() * 0.8);
+      const spd = 85 + Math.random() * 185;
+      run.particles.push({
+        x: pos.x + (Math.random() - 0.5) * 16,
+        y: pos.y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 35,
+        size: 2.4 + Math.random() * 3.0,
+        life: 0.38 + Math.random() * 0.28,
+        maxLife: 0.66,
+        color: run.powerActive ? '#fde047' : (i % 2 === 0 ? '#ffffff' : lane.glow)
+      });
+    }
+    updateHUD();
+  }
+
+  /**
+   * Soltura da trilha durante sustain — Estilo Guitar Hero:
+   * - Dentro da tolerância final (150ms): completa a nota longa com burst!
+   * - Antes do fim: encerra os pontos extras da cauda SEM quebrar combo nem contar miss.
+   */
+  function releaseSustain(laneIdx, liveSongTime) {
+    if (!run) return;
+    const note = run.activeSustains[laneIdx];
+    if (!note || !note.holding) return;
+
+    if (liveSongTime >= note.endTime - SUSTAIN_END_TOLERANCE_MS) {
+      completeSustain(note, laneIdx);
+      return;
+    }
+
+    note.holding = false;
+    note.holdReleasedEarly = true;
+    run.activeSustains[laneIdx] = null;
+  }
+
   function registerHit(note, quality) {
     if (!run) return;
     note.hit = true;
@@ -1003,6 +1832,18 @@
       run.tearPower = Math.min(100, run.tearPower + (quality === 'perfect' ? 4.0 : 2.5));
     }
 
+    // Inicia estado de Sustain se for nota longa (>= 260ms)
+    if (note.isSustain) {
+      if (run.activeSustains[note.lane]) {
+        releaseSustain(note.lane, note.time);
+      }
+      note.holding = true;
+      note.holdProgressMs = 0;
+      note.sustainScoreCarry = 0;
+      note.sustainSparkTimer = 0;
+      run.activeSustains[note.lane] = note;
+    }
+
     // Verifica conclusão de frase dourada de Tear Power
     if (note.phraseId && run.phraseStats[note.phraseId]) {
       const ps = run.phraseStats[note.phraseId];
@@ -1016,10 +1857,14 @@
       }
     }
 
-    // Áudio do acerto
-    playSfx(lane.hitSound, { power: run.powerActive });
-    if (quality === 'perfect') {
-      playSfx('hit_perfect');
+    // SFX estilo Guitar Hero:
+    // - Ritmo Livre: toca sons tonais de marimba + brilho perfeito
+    // - Músicas Reais: mantém guitarra limpa (sem som tonal no acerto), preservando combo_up/power/miss
+    if (run.isFreeMode) {
+      playSfx(lane.hitSound, { power: run.powerActive });
+      if (quality === 'perfect') {
+        playSfx('hit_perfect');
+      }
     }
     if (multUp) {
       playSfx('combo_up');
@@ -1038,8 +1883,16 @@
 
     let completed = false;
     if (weaver) {
-      const res = weaver.weaveNextRow({ quality });
-      completed = res.completed;
+      if (run.isFreeMode) {
+        const res = weaver.weaveNextRow({ quality });
+        completed = res.completed;
+      } else {
+        weaver.weaveNextRow({
+          quality,
+          rowDelta: run.rowsPerChartNote,
+          allowComplete: false
+        });
+      }
       if (clothHandle) clothHandle.markClothDirty();
       syncPreviewCanvas();
     }
@@ -1080,10 +1933,18 @@
     run.laneShake[laneIdx] = 1.0;
     run.laneErrorFlash[laneIdx] = 1.0;
     playSfx('miss');
+    if (!run.isFreeMode && window.TearHeroAudio && window.TearHeroAudio.duckTrack) {
+      window.TearHeroAudio.duckTrack();
+    }
     spawnCallout('ERROU', '#ff7675', 0.96);
 
     if (weaver) {
-      weaver.registerMiss();
+      if (!run.isFreeMode && noteObj && typeof weaver.advanceWithMiss === 'function') {
+        // Em músicas reais, notas perdidas avançam a trama com marca artesanal sutil sem travar a peça
+        weaver.advanceWithMiss(run.rowsPerChartNote);
+      } else {
+        weaver.registerMiss();
+      }
       if (clothHandle) clothHandle.markClothDirty();
       syncPreviewCanvas();
     }
@@ -1124,8 +1985,8 @@
       }
     }
 
-    // Busca nota mais próxima dentro da janela de acerto da trilha (tempo exato sem depender de FPS)
-    const liveSongTime = run.playClockOrigin ? Math.max(run.songTime, now - run.playClockOrigin) : run.songTime;
+    // Busca nota mais próxima usando a mesma fonte de relógio da Web Audio API
+    const liveSongTime = getLiveSongTimeMs(now);
     const goodWin = run.diff.goodMs;
     const perfWin = run.diff.perfectMs;
     let bestNote = null;
@@ -1139,14 +2000,16 @@
         bestErr = err;
         bestNote = n;
       }
-      if (n.time > liveSongTime + goodWin + 100) break;
+      if (n.time > liveSongTime + goodWin + 120) break;
     }
+
+    const elapsedSinceStart = run.playStartedPerfMs ? (now - run.playStartedPerfMs) : liveSongTime;
 
     if (bestNote) {
       strayMissBackup = null;
       const quality = bestErr <= perfWin ? 'perfect' : 'good';
       registerHit(bestNote, quality);
-    } else if (liveSongTime > START_GRACE_MS) {
+    } else if (elapsedSinceStart > START_GRACE_MS) {
       registerMiss(laneIdx, null, laneIdx === 0 || laneIdx === 2);
     }
   }
@@ -1162,7 +2025,12 @@
     if (laneIdx === undefined) return;
 
     if (evt.action === 'release') {
-      if (run) run.laneHeld[laneIdx] = false;
+      if (run) {
+        run.laneHeld[laneIdx] = false;
+        if (state === 'PLAYING' && run.activeSustains[laneIdx]) {
+          releaseSustain(laneIdx, getLiveSongTimeMs(evt.timestamp || performance.now()));
+        }
+      }
       return;
     }
 
@@ -1173,6 +2041,11 @@
         if (evt.sensor === 'pedal_esq') stepTemplate(-1);
         else if (evt.sensor === 'pedal_dir') stepTemplate(1);
         else if (evt.sensor === 'batente') confirmTemplate();
+        break;
+      case 'SELECT_TRACK':
+        if (evt.sensor === 'pedal_esq') stepTrack(-1);
+        else if (evt.sensor === 'pedal_dir') stepTrack(1);
+        else if (evt.sensor === 'batente') confirmTrack();
         break;
       case 'SELECT_DIFFICULTY':
         if (evt.sensor === 'pedal_esq') stepDifficulty(-1);
@@ -1188,7 +2061,7 @@
         else if (evt.sensor === 'pedal_dir') close();
         break;
       case 'RESULTS':
-        if (evt.sensor === 'pedal_esq') { playSfx('ui_move'); setScreen('SELECT_TEMPLATE'); }
+        if (evt.sensor === 'pedal_esq') { playSfx('ui_move'); setScreen('SELECT_TRACK'); }
         else if (evt.sensor === 'batente') { playSfx('ui_confirm'); startCountdown(); }
         else if (evt.sensor === 'pedal_dir') { playSfx('ui_move'); setScreen('SELECT_DIFFICULTY'); }
         break;
@@ -1200,14 +2073,14 @@
   function onHeroKeyDown(e) {
     if (state === 'IDLE') return;
     if (e.target && e.target.closest && e.target.closest('input, textarea, select')) return;
-    // Enter/Espaço num botão ou link com foco aciona o próprio botão, não o atalho do jogo
     if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.closest && e.target.closest('button, a')) return;
 
     if (e.key === 'Escape') {
       e.preventDefault();
       if (state === 'PLAYING') pauseRun();
       else if (state === 'PAUSED') resumeRun();
-      else if (state === 'SELECT_DIFFICULTY') { playSfx('ui_move'); setScreen('SELECT_TEMPLATE'); }
+      else if (state === 'SELECT_DIFFICULTY') { playSfx('ui_move'); setScreen('SELECT_TRACK'); }
+      else if (state === 'SELECT_TRACK') { playSfx('ui_move'); setScreen('SELECT_TEMPLATE'); }
       else close();
       return;
     }
@@ -1221,14 +2094,17 @@
       return;
     }
 
-    if (e.key === 'ArrowLeft') {
-      if (state === 'SELECT_TEMPLATE') { e.preventDefault(); stepTemplate(-1); }
-      else if (state === 'SELECT_DIFFICULTY') { e.preventDefault(); stepDifficulty(-1); }
-    } else if (e.key === 'ArrowRight') {
-      if (state === 'SELECT_TEMPLATE') { e.preventDefault(); stepTemplate(1); }
-      else if (state === 'SELECT_DIFFICULTY') { e.preventDefault(); stepDifficulty(1); }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      if (state === 'SELECT_TEMPLATE' && e.key === 'ArrowLeft') { e.preventDefault(); stepTemplate(-1); }
+      else if (state === 'SELECT_TRACK') { e.preventDefault(); stepTrack(-1); }
+      else if (state === 'SELECT_DIFFICULTY' && e.key === 'ArrowLeft') { e.preventDefault(); stepDifficulty(-1); }
+    } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      if (state === 'SELECT_TEMPLATE' && e.key === 'ArrowRight') { e.preventDefault(); stepTemplate(1); }
+      else if (state === 'SELECT_TRACK') { e.preventDefault(); stepTrack(1); }
+      else if (state === 'SELECT_DIFFICULTY' && e.key === 'ArrowRight') { e.preventDefault(); stepDifficulty(1); }
     } else if (e.key === 'Enter') {
       if (state === 'SELECT_TEMPLATE') { e.preventDefault(); confirmTemplate(); }
+      else if (state === 'SELECT_TRACK') { e.preventDefault(); confirmTrack(); }
       else if (state === 'SELECT_DIFFICULTY') { e.preventDefault(); confirmDifficulty(); }
       else if (state === 'RESULTS') { e.preventDefault(); playSfx('ui_confirm'); startCountdown(); }
     }
@@ -1294,7 +2170,6 @@
     const progress = weaver.getProgress();
     const pct = Math.round(progress * 100);
 
-    // Linha luminosa da naveta marcando o avanço da tecelagem no preview 2D
     if (progress > 0 && progress < 1) {
       const fy = Math.round(progress * pCanvas.height);
       ctx.save();
@@ -1303,10 +2178,16 @@
       ctx.restore();
     }
 
-    dom['th-preview-title'].textContent = run.template.name;
+    dom['th-preview-title'].textContent = run.isFreeMode ? run.template.name : run.track.title;
     dom['th-preview-pct'].textContent = `${pct}%`;
     dom['th-progress-fill'].style.width = `${pct}%`;
-    dom['th-preview-rows'].textContent = `${weaver.getRowsWoven()} / ${weaver.getTotalRows()} fileiras`;
+
+    if (run.isFreeMode) {
+      dom['th-preview-rows'].textContent = `${weaver.getRowsWoven()} / ${weaver.getTotalRows()} fileiras`;
+    } else {
+      const fmt = window.TearHeroTracks ? window.TearHeroTracks.formatTimeMs : (ms) => `${Math.max(0, Math.floor(ms / 1000))}s`;
+      dom['th-preview-rows'].textContent = `${fmt(Math.max(0, run.songTime))} / ${fmt(run.effectiveEndMs)}`;
+    }
 
     const attempts = run.perfects + run.goods + run.misses;
     const acc = attempts > 0 ? Math.round(((run.perfects + run.goods) / attempts) * 100) : 100;
@@ -1369,7 +2250,6 @@
     const lane = LANES[laneIdx];
     const rainbow = ['#fde047', '#f59e0b', '#ec4899', '#38bdf8', '#69f0ae'];
 
-    // Anel de impacto (Shockwave)
     run.shockwaves.push({
       x: pos.x,
       y: pos.y,
@@ -1379,7 +2259,6 @@
       color: run.powerActive ? '#fde047' : lane.glow
     });
 
-    // Explosão de partículas (fios e faíscas)
     const count = quality === 'perfect' ? (run.powerActive ? 24 : 18) : 9;
     for (let i = 0; i < count; i++) {
       const ang = -Math.PI * (0.1 + Math.random() * 0.8);
@@ -1399,6 +2278,28 @@
     const label = quality === 'perfect' ? `PERFEITO! +${pts}` : `BOM! +${pts}`;
     const col = run.powerActive ? '#fde047' : (quality === 'perfect' ? '#69f0ae' : '#74c0fc');
     spawnCallout(label, col, quality === 'perfect' ? 1.08 : 0.94);
+  }
+
+  function spawnSustainSparks(laneIdx) {
+    if (!run) return;
+    const m = getHighwayMetrics();
+    const pos = projectLanePoint(laneIdx, 1, m);
+    const lane = LANES[laneIdx];
+    const rainbow = ['#fde047', '#f59e0b', '#ec4899', '#38bdf8'];
+    for (let i = 0; i < 2; i++) {
+      const ang = -Math.PI * (0.18 + Math.random() * 0.64);
+      const spd = 75 + Math.random() * 145;
+      run.particles.push({
+        x: pos.x + (Math.random() - 0.5) * 18,
+        y: pos.y - 2,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 20,
+        size: 1.8 + Math.random() * 2.6,
+        life: 0.28 + Math.random() * 0.22,
+        maxLife: 0.5,
+        color: run.powerActive ? rainbow[(i + Math.floor(Math.random() * 4)) % 4] : (i === 0 ? '#ffffff' : lane.glow)
+      });
+    }
   }
 
   function spawnPowerBurst() {
@@ -1423,7 +2324,6 @@
 
   function spawnCallout(text, color, scale) {
     if (!run) return;
-    // Mantém pilha limpa para não poluir a visão
     if (run.callouts.length > 3) run.callouts.shift();
     run.callouts.push({
       text,
@@ -1435,12 +2335,122 @@
     });
   }
 
+  /**
+   * Renderiza a fita luminosa em perspectiva de uma nota longa (Sustain).
+   */
+  function drawSustainRibbon(ctx, note, m, travel, now) {
+    const lane = LANES[note.lane];
+    const tStart = note.holding
+      ? Math.max(note.time, run.songTime)
+      : (note.holdReleasedEarly ? Math.max(note.time, run.songTime) : Math.max(note.time, run.songTime - 90));
+    const tEnd = Math.min(note.endTime, run.songTime + travel);
+    if (tEnd <= tStart + 5) return;
+
+    const uStart = clamp(1 - (tStart - run.songTime) / travel, 0, 1.03);
+    const uEnd = clamp(1 - (tEnd - run.songTime) / travel, 0, 1.03);
+    if (uStart <= uEnd + 0.002) return;
+
+    const pStart = projectLanePoint(note.lane, uStart, m);
+    const pEnd = projectLanePoint(note.lane, uEnd, m);
+
+    const isInactive = note.holdReleasedEarly || note.missed;
+    const isHolding = note.holding;
+    const isPowerNote = Boolean(note.phraseId);
+
+    const pulse = isHolding ? (0.5 + 0.5 * Math.sin(now * 0.022)) : 0;
+    const widthRatio = isHolding ? (0.165 + pulse * 0.025) : 0.135;
+    const halfBot = Math.max(4, pStart.laneW * widthRatio);
+    const halfTop = Math.max(2.5, pEnd.laneW * widthRatio);
+
+    ctx.save();
+
+    // Halo externo quando o sustain está sendo segurado ativamente
+    if (isHolding) {
+      const glowBot = halfBot * 1.65;
+      const glowTop = halfTop * 1.65;
+      ctx.fillStyle = run.powerActive
+        ? `rgba(253, 224, 71, ${(0.24 + pulse * 0.16).toFixed(2)})`
+        : lane.glow + Math.round((0.24 + pulse * 0.16) * 255).toString(16).padStart(2, '0');
+      ctx.beginPath();
+      ctx.moveTo(pEnd.x - glowTop, pEnd.y);
+      ctx.lineTo(pEnd.x + glowTop, pEnd.y);
+      ctx.lineTo(pStart.x + glowBot, pStart.y);
+      ctx.lineTo(pStart.x - glowBot, pStart.y);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Corpo principal do trapézio em perspectiva
+    const grad = ctx.createLinearGradient(0, pEnd.y, 0, pStart.y);
+    if (isInactive) {
+      grad.addColorStop(0, 'rgba(148, 163, 184, 0.18)');
+      grad.addColorStop(1, 'rgba(100, 116, 139, 0.36)');
+    } else if (run.powerActive) {
+      grad.addColorStop(0, 'rgba(236, 72, 153, 0.78)');
+      grad.addColorStop(0.55, 'rgba(245, 158, 11, 0.90)');
+      grad.addColorStop(1, 'rgba(253, 224, 71, 0.98)');
+    } else if (isPowerNote) {
+      grad.addColorStop(0, 'rgba(245, 158, 11, 0.58)');
+      grad.addColorStop(0.6, lane.glow + 'dd');
+      grad.addColorStop(1, '#fde047');
+    } else {
+      grad.addColorStop(0, lane.color + 'aa');
+      grad.addColorStop(0.6, lane.glow + 'dc');
+      grad.addColorStop(1, isHolding ? '#ffffff' : lane.color + 'f0');
+    }
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(pEnd.x - halfTop, pEnd.y);
+    ctx.lineTo(pEnd.x + halfTop, pEnd.y);
+    ctx.lineTo(pStart.x + halfBot, pStart.y);
+    ctx.lineTo(pStart.x - halfBot, pStart.y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Tampa arredondada no topo da cauda (quando o fim real está visível na pista)
+    if (note.endTime <= run.songTime + travel) {
+      ctx.beginPath();
+      ctx.ellipse(pEnd.x, pEnd.y, halfTop, Math.max(2, halfTop * 0.52), 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Núcleo brilhante central
+    const coreBot = halfBot * (isHolding ? 0.52 : 0.34);
+    const coreTop = halfTop * (isHolding ? 0.52 : 0.34);
+    ctx.fillStyle = isInactive
+      ? 'rgba(226, 232, 240, 0.20)'
+      : (isHolding ? 'rgba(255, 255, 255, 0.94)' : 'rgba(255, 255, 255, 0.56)');
+    ctx.beginPath();
+    ctx.moveTo(pEnd.x - coreTop, pEnd.y);
+    ctx.lineTo(pEnd.x + coreTop, pEnd.y);
+    ctx.lineTo(pStart.x + coreBot, pStart.y);
+    ctx.lineTo(pStart.x - coreBot, pStart.y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Borda luminosa da fita
+    ctx.strokeStyle = isInactive
+      ? 'rgba(148, 163, 184, 0.26)'
+      : (isHolding ? '#ffffff' : (isPowerNote || run.powerActive ? '#fde047' : lane.glow));
+    ctx.lineWidth = isHolding ? 2.0 : 1.2;
+    ctx.beginPath();
+    ctx.moveTo(pEnd.x - halfTop, pEnd.y);
+    ctx.lineTo(pStart.x - halfBot, pStart.y);
+    ctx.moveTo(pEnd.x + halfTop, pEnd.y);
+    ctx.lineTo(pStart.x + halfBot, pStart.y);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
   function renderHighway(dt, now) {
     const canvas = dom['th-highway-canvas'];
     if (!canvas || !run) return;
     const ctx = canvas.getContext('2d');
     const m = getHighwayMetrics();
     const cx = hwWidth * 0.5;
+    const travel = run.diff.travelMs;
 
     ctx.clearRect(0, 0, hwWidth, hwHeight);
 
@@ -1472,9 +2482,10 @@
     ctx.fill();
     ctx.clip();
 
-    // 2. Brilho vertical sutil na coluna de cada trilha ao pressionar
+    // 2. Brilho vertical sutil na coluna de cada trilha ao pressionar ou segurar sustain
     for (let i = 0; i < 3; i++) {
-      const glow = Math.max(run.lanePressGlow[i], run.laneHeld[i] ? 0.35 : 0);
+      const holdingSustain = Boolean(run.activeSustains[i] && run.activeSustains[i].holding);
+      const glow = Math.max(run.lanePressGlow[i], holdingSustain ? 0.72 : (run.laneHeld[i] ? 0.35 : 0));
       if (glow > 0.01) {
         const t0 = tl + (m.topW / 3) * i;
         const t1 = tl + (m.topW / 3) * (i + 1);
@@ -1482,7 +2493,7 @@
         const b1 = bl + (m.botW / 3) * (i + 1);
         const lg = ctx.createLinearGradient(0, m.topY, 0, m.hitY);
         lg.addColorStop(0, 'rgba(255,255,255,0)');
-        lg.addColorStop(1, LANES[i].color + Math.round(glow * 70).toString(16).padStart(2, '0'));
+        lg.addColorStop(1, LANES[i].color + Math.round(glow * 78).toString(16).padStart(2, '0'));
         ctx.fillStyle = lg;
         ctx.beginPath();
         ctx.moveTo(t0, m.topY);
@@ -1494,27 +2505,54 @@
       }
     }
 
-    // 3. Linhas horizontais de batida (Beat Grid) descendo em perspectiva
-    const beatMs = run.beatMs;
-    const travel = run.diff.travelMs;
-    const firstBeat = Math.floor(run.songTime / beatMs);
-    const lastBeat = Math.ceil((run.songTime + travel) / beatMs);
-    for (let b = firstBeat; b <= lastBeat; b++) {
-      const bt = b * beatMs;
-      const u = 1 - (bt - run.songTime) / travel;
-      if (u < 0 || u > 1.08) continue;
-      const p = Math.pow(u, 1.62);
-      const y = m.topY + (m.hitY - m.topY) * p;
-      const wAtY = m.topW + (m.hitW - m.topW) * p;
-      const isBar = (b % 4 === 0);
-      ctx.strokeStyle = run.powerActive
-        ? (isBar ? 'rgba(253, 224, 71, 0.34)' : 'rgba(236, 72, 153, 0.16)')
-        : (isBar ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.08)');
-      ctx.lineWidth = isBar ? 1.8 : 1;
-      ctx.beginPath();
-      ctx.moveTo(cx - wAtY * 0.5, y);
-      ctx.lineTo(cx + wAtY * 0.5, y);
-      ctx.stroke();
+    // 3. Linhas horizontais de batida (Beat Grid — suporta tempoChanges em músicas reais)
+    if (!run.isFreeMode && run.beatGrid && run.beatGrid.length) {
+      const grid = run.beatGrid;
+      while (run.beatGridCursor > 0 && grid[run.beatGridCursor].timeMs > run.songTime - 120) {
+        run.beatGridCursor--;
+      }
+      while (run.beatGridCursor < grid.length && grid[run.beatGridCursor].timeMs < run.songTime - 120) {
+        run.beatGridCursor++;
+      }
+      for (let g = run.beatGridCursor; g < grid.length; g++) {
+        const bt = grid[g].timeMs;
+        if (bt > run.songTime + travel) break;
+        const u = 1 - (bt - run.songTime) / travel;
+        if (u < 0 || u > 1.08) continue;
+        const p = Math.pow(u, 1.62);
+        const y = m.topY + (m.hitY - m.topY) * p;
+        const wAtY = m.topW + (m.hitW - m.topW) * p;
+        const isBar = grid[g].isBar;
+        ctx.strokeStyle = run.powerActive
+          ? (isBar ? 'rgba(253, 224, 71, 0.34)' : 'rgba(236, 72, 153, 0.16)')
+          : (isBar ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.08)');
+        ctx.lineWidth = isBar ? 1.8 : 1;
+        ctx.beginPath();
+        ctx.moveTo(cx - wAtY * 0.5, y);
+        ctx.lineTo(cx + wAtY * 0.5, y);
+        ctx.stroke();
+      }
+    } else {
+      const beatMs = run.beatMs;
+      const firstBeat = Math.floor(run.songTime / beatMs);
+      const lastBeat = Math.ceil((run.songTime + travel) / beatMs);
+      for (let b = firstBeat; b <= lastBeat; b++) {
+        const bt = b * beatMs;
+        const u = 1 - (bt - run.songTime) / travel;
+        if (u < 0 || u > 1.08) continue;
+        const p = Math.pow(u, 1.62);
+        const y = m.topY + (m.hitY - m.topY) * p;
+        const wAtY = m.topW + (m.hitW - m.topW) * p;
+        const isBar = (b % 4 === 0);
+        ctx.strokeStyle = run.powerActive
+          ? (isBar ? 'rgba(253, 224, 71, 0.34)' : 'rgba(236, 72, 153, 0.16)')
+          : (isBar ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.08)');
+        ctx.lineWidth = isBar ? 1.8 : 1;
+        ctx.beginPath();
+        ctx.moveTo(cx - wAtY * 0.5, y);
+        ctx.lineTo(cx + wAtY * 0.5, y);
+        ctx.stroke();
+      }
     }
 
     // 4. Divisórias das 3 trilhas em perspectiva
@@ -1583,42 +2621,40 @@
       const rx = pos.x + shakeX;
       const ry = pos.y;
       const r = Math.min(28, pos.laneW * 0.34);
+      const holdingSustain = Boolean(run.activeSustains[i] && run.activeSustains[i].holding);
 
       ctx.save();
 
-      // Aura de energia em combo alto (3x/4x) ou Tear Power
-      if (baseMult >= 3 || run.powerActive) {
-        const auraR = r + 7 + Math.sin(now * 0.012 + i) * 3.5;
-        const ag = ctx.createRadialGradient(rx, ry, r * 0.4, rx, ry, auraR + 10);
-        ag.addColorStop(0, run.powerActive ? 'rgba(253, 224, 71, 0.42)' : lane.glow + '55');
+      if (baseMult >= 3 || run.powerActive || holdingSustain) {
+        const auraR = r + 7 + Math.sin(now * 0.014 + i) * 3.5;
+        const ag = ctx.createRadialGradient(rx, ry, r * 0.35, rx, ry, auraR + 12);
+        ag.addColorStop(0, run.powerActive ? 'rgba(253, 224, 71, 0.48)' : lane.glow + (holdingSustain ? '88' : '55'));
         ag.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = ag;
         ctx.beginPath();
-        ctx.arc(rx, ry, auraR + 10, 0, Math.PI * 2);
+        ctx.arc(rx, ry, auraR + 12, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Corpo do receptor
       const pressedScale = run.laneHeld[i] ? 0.92 : (1 + run.lanePressGlow[i] * 0.14);
       ctx.translate(rx, ry);
-      ctx.scale(pressedScale, pressedScale * 0.72); // Leve achatamento em perspectiva
+      ctx.scale(pressedScale, pressedScale * 0.72);
 
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fillStyle = run.lanePressGlow[i] > 0.25 ? lane.color + 'cc' : 'rgba(14, 20, 28, 0.82)';
+      ctx.fillStyle = (run.lanePressGlow[i] > 0.25 || holdingSustain) ? lane.color + 'cc' : 'rgba(14, 20, 28, 0.82)';
       ctx.fill();
 
-      ctx.lineWidth = 3.2;
+      ctx.lineWidth = holdingSustain ? 4.0 : 3.2;
       if (run.laneErrorFlash[i] > 0.1) {
         ctx.strokeStyle = '#ff6b6b';
       } else if (run.powerActive) {
         ctx.strokeStyle = '#fde047';
       } else {
-        ctx.strokeStyle = run.lanePressGlow[i] > 0.2 ? '#ffffff' : lane.color;
+        ctx.strokeStyle = (run.lanePressGlow[i] > 0.2 || holdingSustain) ? '#ffffff' : lane.color;
       }
       ctx.stroke();
 
-      // Ícone central do receptor
       ctx.fillStyle = '#ffffff';
       ctx.font = `700 ${Math.round(r * 0.9)}px "Archivo", sans-serif`;
       ctx.textAlign = 'center';
@@ -1627,7 +2663,6 @@
 
       ctx.restore();
 
-      // Rótulos sob os receptores (Esq / Bat / Dir + atalhos)
       ctx.save();
       ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(240, 245, 250, 0.92)';
@@ -1639,7 +2674,16 @@
       ctx.restore();
     }
 
-    // 9. Notas rítmicas descendo na pista
+    // 8.5. Caudas de Notas Longas (Sustains) desenhadas antes das cabeças das notas
+    for (let i = 0; i < run.notes.length; i++) {
+      const note = run.notes[i];
+      if (!note.isSustain || note.holdCompleted) continue;
+      if (note.time > run.songTime + travel) break;
+      if (note.endTime < run.songTime - 140) continue;
+      drawSustainRibbon(ctx, note, m, travel, now);
+    }
+
+    // 9. Cabeças das Notas Rítmicas descendo na pista
     for (let i = 0; i < run.notes.length; i++) {
       const note = run.notes[i];
       if (note.hit) continue;
@@ -1660,9 +2704,8 @@
       ctx.save();
       ctx.globalAlpha = fadeAlpha;
       ctx.translate(pos.x, pos.y);
-      ctx.scale(1, 0.72); // Disco em perspectiva 3D-feel
+      ctx.scale(1, 0.72);
 
-      // Halo estrelado dourado para notas de Frase de Tear Power
       if (isPowerNote && !note.missed) {
         const starGlow = ctx.createRadialGradient(0, 0, r * 0.6, 0, 0, r * 1.65);
         starGlow.addColorStop(0, 'rgba(253, 224, 71, 0.72)');
@@ -1673,13 +2716,11 @@
         ctx.fill();
       }
 
-      // Base / sombra 3D da nota
       ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
       ctx.beginPath();
       ctx.arc(0, 4.5, r, 0, Math.PI * 2);
       ctx.fill();
 
-      // Corpo da nota com gradiente vibrante
       const ng = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.1, 0, 0, r);
       if (note.missed) {
         ng.addColorStop(0, '#999');
@@ -1698,12 +2739,10 @@
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
 
-      // Contorno de alto contraste
-      ctx.lineWidth = isPowerNote ? 3.2 : 2.2;
+      ctx.lineWidth = isPowerNote ? 3.2 : (note.isSustain ? 2.8 : 2.2);
       ctx.strokeStyle = isPowerNote ? '#fde047' : '#ffffff';
       ctx.stroke();
 
-      // Ícone da trilha (ou estrela para frase de energia)
       ctx.fillStyle = '#0e1319';
       ctx.font = `800 ${Math.max(10, Math.round(r * 0.92))}px "Archivo", sans-serif`;
       ctx.textAlign = 'center';
@@ -1713,7 +2752,7 @@
       ctx.restore();
     }
 
-    // 10. Shockwaves (anéis de impacto)
+    // 10. Shockwaves
     for (let i = run.shockwaves.length - 1; i >= 0; i--) {
       const sw = run.shockwaves[i];
       sw.r += (sw.maxR - sw.r) * Math.min(1, dt * 14);
@@ -1734,7 +2773,7 @@
       ctx.restore();
     }
 
-    // 11. Partículas luminosas (fios e faíscas)
+    // 11. Partículas luminosas
     for (let i = run.particles.length - 1; i >= 0; i--) {
       const pt = run.particles[i];
       pt.life -= dt;
@@ -1755,7 +2794,7 @@
       ctx.restore();
     }
 
-    // 12. Partículas contínuas sutis durante Overdrive (Tear Power)
+    // 12. Partículas contínuas sutis durante Overdrive
     if (run.powerActive && Math.random() < 0.45) {
       run.particles.push({
         x: cx + (Math.random() - 0.5) * m.hitW * 0.85,
@@ -1769,7 +2808,7 @@
       });
     }
 
-    // 13. Textos flutuantes animados (PERFEITO! / BOM! / ERROU / COMBO / TEAR POWER)
+    // 13. Callouts flutuantes
     for (let i = run.callouts.length - 1; i >= 0; i--) {
       const c = run.callouts[i];
       c.age += dt;
@@ -1872,9 +2911,87 @@
 
     if (state === 'PLAYING' && run) {
       const prevSong = run.songTime;
-      run.songTime = Math.max(prevSong, now - run.playClockOrigin);
-      const songDt = (run.songTime - prevSong) / 1000;
-      ensureNotesAhead(run.songTime + 5200);
+      if (run.isFreeMode) {
+        run.songTime = Math.max(prevSong, now - run.playClockOrigin);
+      } else {
+        const audioSongMs = window.TearHeroAudio ? window.TearHeroAudio.getTrackTimeMs(true) : (prevSong + dt * 1000);
+        run.songTime = Math.max(prevSong, audioSongMs);
+      }
+      const songDt = Math.max(0, (run.songTime - prevSong) / 1000);
+
+      if (run.isFreeMode) {
+        ensureNotesAhead(run.songTime + 5200);
+      }
+
+      // Atualização de sustains ativos (pontuação contínua, faíscas, Tear Power e brilho 3D)
+      let hudDirty = false;
+      for (let l = 0; l < 3; l++) {
+        const sNote = run.activeSustains[l];
+        if (!sNote || !sNote.holding) continue;
+
+        if (!run.laneHeld[l]) {
+          releaseSustain(l, run.songTime);
+          continue;
+        }
+
+        if (run.songTime >= sNote.endTime - SUSTAIN_END_TOLERANCE_MS) {
+          completeSustain(sNote, l);
+          continue;
+        }
+
+        const clampedNow = Math.min(sNote.endTime, Math.max(sNote.time, run.songTime));
+        const nextProgress = Math.max(sNote.holdProgressMs, clampedNow - sNote.time);
+        const deltaMs = nextProgress - sNote.holdProgressMs;
+        sNote.holdProgressMs = nextProgress;
+
+        if (deltaMs > 0) {
+          const deltaSec = deltaMs / 1000;
+          sNote.sustainScoreCarry += deltaSec * SUSTAIN_PTS_PER_SEC * getEffectiveMultiplier();
+          const wholePts = Math.floor(sNote.sustainScoreCarry);
+          if (wholePts > 0) {
+            run.score += wholePts;
+            sNote.sustainScoreCarry -= wholePts;
+            hudDirty = true;
+          }
+          if (!run.powerActive) {
+            run.tearPower = Math.min(100, run.tearPower + deltaSec * SUSTAIN_POWER_PER_SEC);
+            hudDirty = true;
+          }
+        }
+
+        run.lanePressGlow[l] = Math.max(run.lanePressGlow[l], 0.85);
+        sNote.sustainSparkTimer += dt;
+        if (sNote.sustainSparkTimer >= 0.048) {
+          sNote.sustainSparkTimer = 0;
+          spawnSustainSparks(l);
+        }
+
+        // Mantém glow ativo no pedal correspondente do tear 3D
+        run.sustain3dPulseTimer[l] += dt;
+        if (run.sustain3dPulseTimer[l] >= 0.19 && window.loomHardware) {
+          run.sustain3dPulseTimer[l] = 0;
+          const laneCol = LANES[l].color;
+          const inten = run.powerActive ? 1.25 : 0.9;
+          if (l === 0 && window.loomHardware.flashPedal) window.loomHardware.flashPedal(0, laneCol, inten);
+          else if (l === 2 && window.loomHardware.flashPedal) window.loomHardware.flashPedal(1, laneCol, inten);
+          else if (l === 1 && window.loomHardware.flashBeater) window.loomHardware.flashBeater(laneCol, inten);
+        }
+      }
+
+      if (hudDirty) {
+        if (autoPower && !run.powerActive && run.tearPower >= 100) {
+          activateTearPower();
+        } else {
+          dom['th-score-val'].textContent = formatNumber(run.score);
+          const pPct = Math.round(run.tearPower);
+          dom['th-power-pct'].textContent = `${pPct}%`;
+          dom['th-power-fill'].style.width = `${run.tearPower.toFixed(1)}%`;
+          dom['th-power-btn'].classList.toggle('ready', !run.powerActive && run.tearPower >= 50);
+          if (!run.powerActive && run.tearPower >= 50) {
+            dom['th-power-cta'].textContent = 'PRONTO! Pise os 2 pedais ou Espaço';
+          }
+        }
+      }
 
       // Drena barra de Tear Power durante Overdrive (~9.5s para carga 100%)
       if (run.powerActive) {
@@ -1900,13 +3017,45 @@
         }
       }
 
-      // Limpeza periódica de notas muito antigas da memória
-      if (run.notes.length > 120) {
+      // Atualiza cronômetro no rodapé do preview em músicas reais
+      if (!run.isFreeMode && window.TearHeroTracks && dom['th-preview-rows']) {
+        dom['th-preview-rows'].textContent =
+          `${window.TearHeroTracks.formatTimeMs(Math.max(0, run.songTime))} / ${window.TearHeroTracks.formatTimeMs(run.effectiveEndMs)}`;
+      }
+
+      // Limpeza segura de notas antigas (preservando sustains ativos até endTime!)
+      if (run.notes.length > 140) {
         let cut = 0;
-        while (cut < run.notes.length && (run.notes[cut].hit || run.notes[cut].missed) && (run.songTime - run.notes[cut].time > 900)) {
+        while (
+          cut < run.notes.length &&
+          !run.notes[cut].holding &&
+          (run.notes[cut].hit || run.notes[cut].missed) &&
+          (run.songTime - (run.notes[cut].endTime || run.notes[cut].time) > 900)
+        ) {
           cut++;
         }
         if (cut > 20) run.notes.splice(0, cut);
+      }
+
+      // Monitora fim natural da música ou endTimeMs (com fade-out suave de 600ms)
+      if (!run.isFreeMode && run.effectiveEndMs > 0) {
+        if (run.usedEarlyEndTime && !run.endFadeTriggered && run.songTime >= run.effectiveEndMs - 600) {
+          run.endFadeTriggered = true;
+          if (window.TearHeroAudio) window.TearHeroAudio.fadeOutTrack(600);
+        }
+        if (run.songTime >= run.effectiveEndMs) {
+          // Finaliza qualquer sustain pendente e completa a peça em 100%
+          for (let l = 0; l < 3; l++) {
+            if (run.activeSustains[l]) completeSustain(run.activeSustains[l], l);
+          }
+          if (weaver && typeof weaver.completeRemaining === 'function') {
+            weaver.completeRemaining();
+            if (clothHandle) clothHandle.markClothDirty();
+            syncPreviewCanvas();
+          }
+          finishRun();
+          return;
+        }
       }
     }
 
@@ -1939,13 +3088,14 @@
 
     if (window.TearHeroAudio) window.TearHeroAudio.unlock();
 
-    // Fecha painel lateral se estiver aberto
+    // Pré-carrega manifest.json silenciosamente em paralelo enquanto escolhe a peça
+    ensureTracksLoaded().catch(() => {});
+
     if (document.body.classList.contains('panel-open')) {
       const panelClose = document.getElementById('panel-close');
       if (panelClose) panelClose.click();
     }
 
-    // Salva estado do tear 3D antes do jogo
     if (window.loomHardware) {
       prevLoomState = {
         playing: Boolean(window.loomHardware.playing),
@@ -1958,7 +3108,6 @@
       }
     }
 
-    // Intercepta eventos dos sensores ESP32 e modo virtual
     if (window.loomHardwareInput && window.loomHardwareInput.setInterceptor) {
       window.loomHardwareInput.setInterceptor(onHardwareSensorEvent);
     }
@@ -1975,21 +3124,24 @@
 
   function close() {
     if (state === 'IDLE') return;
+    countdownSessionId++;
     clearCountdownTimers();
+    releaseAllCanvasPointers();
     stopLoop();
     confettiPieces = [];
     strayMissBackup = null;
+    hoveredTrackIdx = -1;
 
     if (window.TearHeroAudio) {
+      window.TearHeroAudio.stopPreview(100);
       window.TearHeroAudio.stopGroove();
+      window.TearHeroAudio.stopTrack();
     }
 
-    // Libera interceptor de sensores
     if (window.loomHardwareInput && window.loomHardwareInput.setInterceptor) {
       window.loomHardwareInput.setInterceptor(null);
     }
 
-    // Restaura tecido original, câmera, iluminação e estado de animação do tear 3D
     if (window.loomHardware) {
       if (window.loomHardware.restoreDefaultCloth) window.loomHardware.restoreDefaultCloth();
       if (window.loomHardware.setHeroCamera) window.loomHardware.setHeroCamera(false);
@@ -2038,9 +3190,13 @@
     toggle,
     isOpen: () => state !== 'IDLE',
     getState: () => state,
+    getActiveTrack,
     getRunInfo: () => run ? {
       state,
-      songTime: run.playClockOrigin && state === 'PLAYING' ? Math.max(run.songTime, performance.now() - run.playClockOrigin) : run.songTime,
+      isFreeMode: run.isFreeMode,
+      trackId: run.track ? run.track.id : null,
+      songTime: state === 'PLAYING' ? getLiveSongTimeMs(performance.now()) : run.songTime,
+      effectiveEndMs: run.effectiveEndMs,
       score: run.score,
       combo: run.combo,
       maxCombo: run.maxCombo,
@@ -2051,7 +3207,10 @@
       powerActive: run.powerActive,
       powersUsed: run.powersUsed,
       progress: weaver ? weaver.getProgress() : 0,
-      upcoming: run.notes.filter((n) => !n.hit && !n.missed).slice(0, 6).map((n) => ({ id: n.id, time: n.time, lane: n.lane, phraseId: n.phraseId }))
+      activeSustains: run.activeSustains.map((n) => n ? { id: n.id, lane: n.lane, endTime: n.endTime } : null),
+      upcoming: run.notes.filter((n) => !n.hit && !n.missed).slice(0, 6).map((n) => ({
+        id: n.id, time: n.time, lane: n.lane, duration: n.duration, isSustain: n.isSustain, phraseId: n.phraseId
+      }))
     } : null
   };
 

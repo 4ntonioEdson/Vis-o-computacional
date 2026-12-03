@@ -8,8 +8,11 @@ echo.
 set PY=python
 where python >nul 2>nul || set PY=py
 
+set "WEB_DIR=%~dp0tear-3d"
+if not exist "%WEB_DIR%\index.html" set "WEB_DIR=%~dp0Vis-o-computacional\tear-3d"
+
 echo [1/2] Iniciando Servidor Web Three.js na porta 8000...
-start "Tear 3D - Servidor HTTP" %PY% -m http.server 8000 --directory "%~dp0Vis-o-computacional\tear-3d"
+start "Tear 3D - Servidor HTTP" %PY% -m http.server 8000 --directory "%WEB_DIR%"
 
 echo [2/2] Iniciando Ponte Serial-WebSocket na porta 8765...
 start "Tear 3D - Ponte ESP32" cmd /k "cd /d ""%~dp0bridge"" && %PY% bridge_serial_ws.py"
