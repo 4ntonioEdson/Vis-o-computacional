@@ -253,12 +253,16 @@
       const options = opts || {};
       const quality = options.quality === 'good' ? 'good' : 'perfect';
       const hadMiss = Boolean(options.hadMiss || pendingMissFlag);
+      const allowComplete = options.allowComplete !== false;
       pendingMissFlag = false;
 
-      const delta = quality === 'perfect' ? rowsPerHit.perfect : rowsPerHit.good;
-      wovenRows = Math.min(totalRows, wovenRows + delta);
+      const delta = typeof options.rowDelta === 'number'
+        ? Math.max(0, options.rowDelta)
+        : (quality === 'perfect' ? rowsPerHit.perfect : rowsPerHit.good);
+      const maxTarget = allowComplete ? totalRows : Math.max(0, totalRows - 0.12);
+      wovenRows = Math.min(maxTarget, wovenRows + delta);
 
-      const targetPainted = wovenRows >= totalRows - 0.05 ? totalRows : Math.floor(wovenRows);
+      const targetPainted = (allowComplete && wovenRows >= totalRows - 0.05) ? totalRows : Math.floor(wovenRows);
       while (paintedRows < targetPainted) {
         paintRow(paintedRows, hadMiss && paintedRows === targetPainted - 1);
         paintedRows++;
@@ -272,7 +276,7 @@
         liveCtx.drawImage(targetCanvas, 0, y, w, sh, 0, y, w, sh);
       }
 
-      if (wovenRows >= totalRows - 0.05) {
+      if (allowComplete && wovenRows >= totalRows - 0.05) {
         wovenRows = totalRows;
         while (paintedRows < totalRows) {
           paintRow(paintedRows, false);
@@ -284,7 +288,47 @@
 
       return {
         progress: Math.min(1, wovenRows / totalRows),
-        completed: wovenRows >= totalRows,
+        completed: allowComplete && wovenRows >= totalRows,
+        rowsWoven: paintedRows,
+        totalRows
+      };
+    }
+
+    function advanceWithMiss(rowDelta) {
+      missCount++;
+      pendingMissFlag = true;
+      const delta = typeof rowDelta === 'number' ? Math.max(0, rowDelta) : 0;
+      if (delta > 0) {
+        const prevPainted = paintedRows;
+        const res = weaveNextRow({ quality: 'good', hadMiss: true, rowDelta: delta, allowComplete: false });
+        // Se o delta foi menor que 1 fileira inteira, deixa marca sutil de tensão no urdume
+        if (paintedRows === prevPainted && paintedRows > 0 && paintedRows < totalRows) {
+          const y = Math.max(2, Math.floor(paintedRows * rowH));
+          liveCtx.save();
+          liveCtx.fillStyle = 'rgba(184, 69, 95, 0.22)';
+          liveCtx.fillRect(0, y, w, Math.max(2, rowH * 0.35));
+          liveCtx.restore();
+        }
+        return res;
+      }
+      registerMiss();
+      return {
+        progress: Math.min(1, wovenRows / totalRows),
+        completed: false,
+        rowsWoven: paintedRows,
+        totalRows
+      };
+    }
+
+    function completeRemaining() {
+      wovenRows = totalRows;
+      while (paintedRows < totalRows) {
+        paintRow(paintedRows, false);
+        paintedRows++;
+      }
+      return {
+        progress: 1,
+        completed: true,
         rowsWoven: paintedRows,
         totalRows
       };
@@ -317,6 +361,8 @@
     return {
       template,
       weaveNextRow,
+      advanceWithMiss,
+      completeRemaining,
       registerMiss,
       reset,
       getProgress: () => Math.min(1, wovenRows / totalRows),

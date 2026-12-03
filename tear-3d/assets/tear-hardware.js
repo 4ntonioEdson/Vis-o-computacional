@@ -121,31 +121,68 @@
     sensorButtons.forEach((btn) => {
       const sensor = btn.getAttribute('data-sensor');
       let releaseTimer = null;
+      let activePointerId = null;
 
       const triggerPress = (e) => {
         e.preventDefault();
-        if (releaseTimer) clearTimeout(releaseTimer);
+        if (releaseTimer) {
+          clearTimeout(releaseTimer);
+          releaseTimer = null;
+        }
+        if (e.pointerId !== undefined) {
+          activePointerId = e.pointerId;
+          try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+        }
         handleHardwareEvent({ sensor, action: 'press' });
       };
 
-      const triggerRelease = () => {
-        if (releaseTimer) clearTimeout(releaseTimer);
+      const triggerRelease = (e) => {
+        if (e && e.pointerId !== undefined && activePointerId !== null && e.pointerId !== activePointerId) {
+          return;
+        }
+        if (e && e.pointerId !== undefined) {
+          try {
+            if (btn.hasPointerCapture && btn.hasPointerCapture(e.pointerId)) {
+              btn.releasePointerCapture(e.pointerId);
+            }
+          } catch (_) {}
+        }
+        activePointerId = null;
+        if (releaseTimer) {
+          clearTimeout(releaseTimer);
+          releaseTimer = null;
+        }
+        // Quando TearHero (inputInterceptor) está ativo, dispara release imediatamente para sustains precisos
+        if (typeof inputInterceptor === 'function') {
+          if (hwState[sensor]) handleHardwareEvent({ sensor, action: 'release' });
+          return;
+        }
         releaseTimer = setTimeout(() => {
+          releaseTimer = null;
           handleHardwareEvent({ sensor, action: 'release' });
         }, 140);
       };
 
       btn.addEventListener('pointerdown', triggerPress);
       btn.addEventListener('pointerup', triggerRelease);
-      btn.addEventListener('pointerleave', () => {
-        if (hwState[sensor]) triggerRelease();
+      btn.addEventListener('pointercancel', triggerRelease);
+      btn.addEventListener('pointerleave', (e) => {
+        if (activePointerId === null && hwState[sensor]) triggerRelease(e);
       });
       // Suporte via teclado / acessibilidade (Enter / Space focado no botão)
       btn.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+        if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) {
           e.preventDefault();
           handleHardwareEvent({ sensor, action: 'press' });
-          setTimeout(() => handleHardwareEvent({ sensor, action: 'release' }), 180);
+          if (typeof inputInterceptor !== 'function') {
+            setTimeout(() => handleHardwareEvent({ sensor, action: 'release' }), 180);
+          }
+        }
+      });
+      btn.addEventListener('keyup', (e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && typeof inputInterceptor === 'function') {
+          e.preventDefault();
+          if (hwState[sensor]) handleHardwareEvent({ sensor, action: 'release' });
         }
       });
     });
@@ -524,21 +561,45 @@
   };
 
   function setupKeyboardControls() {
+    const heldKeysBySensor = {
+      pedal_esq: new Set(),
+      batente: new Set(),
+      pedal_dir: new Set()
+    };
+
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target && e.target.closest && e.target.closest('input, textarea, select')) return;
 
-      const sensor = KEY_TO_SENSOR[(e.key || '').toLowerCase()];
+      const key = (e.key || '').toLowerCase();
+      const sensor = KEY_TO_SENSOR[key];
       if (!sensor) return;
 
       e.preventDefault();
-      handleHardwareEvent({ sensor, action: 'press' });
+      const wasEmpty = heldKeysBySensor[sensor].size === 0;
+      heldKeysBySensor[sensor].add(key);
+      if (wasEmpty) {
+        handleHardwareEvent({ sensor, action: 'press' });
+      }
     });
 
     window.addEventListener('keyup', (e) => {
-      const sensor = KEY_TO_SENSOR[(e.key || '').toLowerCase()];
+      const key = (e.key || '').toLowerCase();
+      const sensor = KEY_TO_SENSOR[key];
       if (!sensor) return;
-      handleHardwareEvent({ sensor, action: 'release' });
+      heldKeysBySensor[sensor].delete(key);
+      if (heldKeysBySensor[sensor].size === 0) {
+        handleHardwareEvent({ sensor, action: 'release' });
+      }
+    });
+
+    window.addEventListener('blur', () => {
+      Object.keys(heldKeysBySensor).forEach((sensor) => {
+        if (heldKeysBySensor[sensor].size > 0) {
+          heldKeysBySensor[sensor].clear();
+          handleHardwareEvent({ sensor, action: 'release' });
+        }
+      });
     });
   }
 
