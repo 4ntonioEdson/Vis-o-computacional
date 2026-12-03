@@ -10,7 +10,13 @@ if (typeof THREE === 'undefined'){
 }
 
 /* ---------- parâmetros (cm) ---------- */
-const DEF = {W:112, D:115, H:165, L:78, s:7};
+const DEF_MADEIRA = {W:112, D:115, H:165, L:78, s:7};
+// Protótipo SENAI: chapas de ~100 × 65 cm e ~60 cm entre elas (estimado pelas fotos). O modelo usa a
+// mesma escala interna do tear de madeira; a conversão para cm reais é feita só na exibição (ESCALA_SENAI).
+const DEF_SENAI = {W:99, D:107, H:165, L:64, s:7};
+const ESCALA_SENAI = 100/165;
+const estiloSalvo = (() => { try { return localStorage.getItem('tear.estilo') === 'madeira' ? 'madeira' : 'senai'; } catch (_) { return 'senai'; } })();
+let DEF = estiloSalvo === 'senai' ? DEF_SENAI : DEF_MADEIRA;
 const P = Object.assign({}, DEF);
 const DIMS = [
   ['W','Largura total',90,160],
@@ -141,8 +147,7 @@ function woodTex(){
   return tex(c);
 }
 /* ---------- estilo do modelo: protótipo SENAI (chapa azul) ou tear tradicional (madeira) ---------- */
-let ESTILO = 'senai';
-try { if (localStorage.getItem('tear.estilo') === 'madeira') ESTILO = 'madeira'; } catch (_) {}
+let ESTILO = estiloSalvo;
 const SENAI_BLUE = 0x2747b4;
 // Chapa lateral: azul com furos de parafuso nas bordas; o "SENAI" é vazado pelo alphaMap
 function panelTextures(){
@@ -166,7 +171,7 @@ const PARTS_SENAI = {
   estrutura:'Duas chapas laterais de aço pintadas de azul, com "SENAI" vazado, unidas por travessas e perfis aparafusados. É o protótipo que o grupo montou para simular o tear.',
   castelo:'Perfis em U de chapa dobrada no alto do tear, de uma chapa lateral à outra.',
   batente:'Braços pretos articulados embaixo, com um rolo preto no alto que serve de pegador, e o pente de lâminas finas por onde passam os fios do urdume.',
-  pedais:'Duas chapas azuis presas a um eixo de aço. O apoio do eixo fica na frente, fora da estrutura.',
+  pedais:'Duas chapas azuis presas a um eixo de aço. Uma cantoneira em L prende a base dos pedais à estrutura central, junto à primeira chapa.',
   encosto:'Tubo preto horizontal no alto da parte de trás.',
   peito:'Tubo preto horizontal na frente, do lado de quem tece.',
   rolo_urdume:'Cilindro preto na parte de trás, onde fica enrolado o urdume.',
@@ -267,7 +272,9 @@ function build(){
   const th0 = -0.05, th1 = 0.15, zF = pivotZ + reedR*Math.sin(th1);
   const zr = zb + 14, yr = 50, rWarp = 11;
   const zcr = zf - 14, ycr = 42, rCloth = 9;
-  const zh = zf + 20;                 // eixo dos pedais: na frente, fora da estrutura
+  // eixo dos pedais: no tear de madeira fica na frente, fora da estrutura; no protótipo SENAI fica
+  // junto à primeira chapa, preso à base central por uma cantoneira em L
+  const zh = ESTILO === 'senai' ? zf - 4 : zf + 20;
   const n = Math.max(24, Math.round(L*0.8));
   geo = {W,D,H,L,s,xo,zf,zb,zc,hP,rb,yb,yw,pivotZ,th0,th1,zF,zh,n,zr,zcr};
 
@@ -394,7 +401,7 @@ function build(){
   const woodR = SEN ? black('rolo_urdume') : M('rolo_urdume', {map:TX.wood, roughness:.85});
   cylX('rolo_urdume', 3, W+6, 0,0,0, woodR, rw, 20);
   cylX('rolo_urdume', rWarp, L, 0,0,0, M('rolo_urdume', {map:TX.warp, roughness:.9}), rw);
-  const discM = SEN ? blue('rolo_urdume') : M('rolo_urdume', {color:0xf3f3ef, roughness:.45});
+  const discM = SEN ? black('rolo_urdume') : M('rolo_urdume', {color:0xf3f3ef, roughness:.45});
   const holeM = M('rolo_urdume', {color:0x2a2d2f, roughness:.9});
   for (const sx of [-1,1]){
     cylX('rolo_urdume', 24, 1.8, sx*(L/2+5), 0,0, discM, rw, 48);
@@ -422,17 +429,29 @@ function build(){
 
   /* pedais */
   const woodP = pick('pedais');
-  cylX('pedais', SEN ? 1 : 1.8, SEN ? 54 : 44, 0, 4, zh, SEN ? steel('pedais') : woodP, null, 12);
-  box('pedais', 50, 2, 12, 0, 1, zh, woodP);                          // base do apoio no chão
-  for (const sx of [-1,1]) box('pedais', 4, 9, 9, sx*22, 4.5, zh, woodP); // mancais do eixo
+  if (SEN){
+    const inner = 2*xo - s - 2;                                        // vão entre as chapas
+    // base dos pedais (chapa no chão) presa por cantoneira em L à travessa da frente
+    box('pedais', inner, .8, 16, 0, .4, zh - 2, woodP);
+    box('pedais', inner, 7, .8, 0, 3.5, zh + 6, woodP);                // aba vertical da cantoneira
+    box('pedais', inner, .8, 6, 0, 7, zh + 3.4, woodP);                // aba de cima, aparafusada na travessa
+    const bolt = steel('pedais');
+    for (const x of [-inner/2 + 5, -inner/4, inner/4, inner/2 - 5]) cylX('pedais', .7, 1.4, x, 3.5, zh + 6.6, bolt, null, 8).rotation.set(0, Math.PI/2, Math.PI/2);
+    cylX('pedais', .9, inner + 6, 0, 4, zh, steel('pedais'), null, 12);  // eixo de aço (ponta aparece fora)
+    for (const sx of [-1,1]) box('pedais', 2, 7, 6, sx*(inner/2 - 3), 3.5, zh, woodP); // mancais
+  } else {
+    cylX('pedais', 1.8, 44, 0, 4, zh, woodP, null, 12);
+    box('pedais', 50, 2, 12, 0, 1, zh, woodP);                          // base do apoio no chão
+    for (const sx of [-1,1]) box('pedais', 4, 9, 9, sx*22, 4.5, zh, woodP); // mancais do eixo
+  }
   dyn.treadles = [];
   const tlen = zh - (zc - 12);        // do eixo até passar um pouco dos cordões
-  [-11, 11].forEach(x => {
+  (SEN ? [-13, 13] : [-11, 11]).forEach(x => {
     const tg = new THREE.Group(); tg.position.set(x, 4, zh); G.pedais.add(tg);
     if (SEN){
-      // pedal de chapa dobrada: placa larga com abas
-      box('pedais', 9, .8, tlen, 0, 1.4, -tlen/2, woodP, tg);
-      for (const ex of [-4.2, 4.2]) box('pedais', .8, 2.6, tlen, ex, 2.4, -tlen/2, woodP, tg);
+      // pedal de chapa larga com as bordas dobradas
+      box('pedais', 17, .8, tlen, 0, 1.4, -tlen/2, woodP, tg);
+      for (const ex of [-8.2, 8.2]) box('pedais', .8, 2.2, tlen, ex, 2.2, -tlen/2, woodP, tg);
     } else box('pedais', 6, 3, tlen, 0, 1.5, -tlen/2, woodP, tg);
     dyn.treadles.push(tg);
   });
@@ -681,21 +700,24 @@ const dimsEl = $('#dims');
 let pending = false;
 function schedule(){ if (!pending){ pending = true; requestAnimationFrame(() => { pending = false; build(); }); } }
 function maxL(){ return P.W - 2*P.s - 20; }
+// no protótipo os rótulos e os valores mostrados são do tamanho real (cm); o modelo guarda a escala interna
+const cmReal = v => Math.round(v * (ESTILO === 'senai' ? ESCALA_SENAI : 1));
+const DIM_LABEL_SENAI = { W:'Largura entre as chapas', D:'Profundidade da chapa', H:'Altura da chapa', L:'Largura do tecido', s:'Espessura dos perfis' };
 function renderDims(){
-  dimsEl.innerHTML = DIMS.map(([k,label,a,b]) =>
-    `<div class="ctl"><label for="d-${k}">${label} <output id="o-${k}">${P[k]} cm</output></label>
+  dimsEl.innerHTML = DIMS.filter(([k]) => !(ESTILO === 'senai' && k === 's')).map(([k,label,a,b]) =>
+    `<div class="ctl"><label for="d-${k}">${ESTILO === 'senai' ? DIM_LABEL_SENAI[k] : label} <output id="o-${k}">${cmReal(P[k])} cm</output></label>
      <input type="range" id="d-${k}" min="${a}" max="${b}" step="1" value="${P[k]}"></div>`).join('');
   DIMS.forEach(([k]) => $('#d-'+k).addEventListener('input', e => {
     P[k] = +e.target.value;
-    if (P.L > maxL()){ P.L = maxL(); $('#d-L').value = P.L; $('#o-L').textContent = P.L + ' cm'; }
-    $('#o-'+k).textContent = P[k] + ' cm';
+    if (P.L > maxL()){ P.L = maxL(); $('#d-L').value = P.L; $('#o-L').textContent = cmReal(P.L) + ' cm'; }
+    $('#o-'+k).textContent = cmReal(P[k]) + ' cm';
     $('#dim-note').textContent = 'Medidas ajustadas manualmente.';
     schedule();
   }));
 }
 $('#reset-dims').addEventListener('click', () => {
   Object.assign(P, DEF); renderDims(); build();
-  $('#dim-note').textContent = 'Valores estimados pelas fotos, tomando o piso como ~40 cm. Troque pelas medidas reais do tear.';
+  $('#dim-note').textContent = ESTILO === 'senai' ? 'Valores estimados pelas fotos do protótipo (chapa de ~100 cm de altura). Troque pelas medidas reais.' : 'Valores estimados pelas fotos, tomando o piso como ~40 cm. Troque pelas medidas reais do tear.';
 });
 
 const partsEl = $('#parts');
@@ -740,6 +762,7 @@ window.loomAPI = {
 function setEstilo(e){
   ESTILO = e === 'madeira' ? 'madeira' : 'senai';
   try { localStorage.setItem('tear.estilo', ESTILO); } catch (_) {}
+  DEF = ESTILO === 'senai' ? DEF_SENAI : DEF_MADEIRA; Object.assign(P, DEF); renderDims();
   applyPartTexts(); build(); applyPose(pose(T));
   if (heroClothTex && dyn.clothMesh){ dyn.clothMesh.material.map = heroClothTex; dyn.clothRollMesh.material.map = heroClothRollTex; }
   document.querySelectorAll('[data-estilo]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.estilo === ESTILO)));
@@ -980,7 +1003,7 @@ $('#panel-close').addEventListener('click', () => setPanel(false));
 $('#scrim').addEventListener('click', () => setPanel(false));
 $('#panel-btn').addEventListener('click', () => setPanel(!document.body.classList.contains('panel-open')));
 setPanel(false);
-$('#cam-btn2').addEventListener('click', () => $('#cam-btn').click());
+window.loomUI = { setPanel };
 const fullBtn = $('#full-btn');
 fullBtn.addEventListener('click', () => {
   if (!document.fullscreenElement){ (document.documentElement.requestFullscreen || (()=>Promise.reject())).call(document.documentElement).catch(()=>{}); }
@@ -1056,13 +1079,8 @@ function calcProd(){
 }
 function renderProd(){}                                          // a conta é por tapete e não depende da animação; mantida para o controle por hardware
 const prodEl = $('#prod');
-function setProd(on){ prodEl.classList.toggle('off', !on); $('#prod-btn').setAttribute('aria-pressed', on); }
-function setProdOpen(open){ prodEl.classList.toggle('open', open); const b = $('#p-more'); b.setAttribute('aria-expanded', open); b.textContent = open ? 'Fechar detalhes' : 'Detalhes'; }
-$('#prod-btn').addEventListener('click', () => setProd(prodEl.classList.contains('off')));
-$('#prod-close').addEventListener('click', () => setProd(false));
-$('#p-more').addEventListener('click', () => setProdOpen(!prodEl.classList.contains('open')));
-readProdParams(); renderProd(); setProdOpen(false);
-if (window.innerWidth < 900) setProd(false);
+function setProdOpen(open){ prodEl.classList.toggle('open', open); }
+readProdParams(); renderProd(); setProdOpen(true);           // fica na aba "Produção", sempre aberto
 
 /* ---------- modo leve (ligado junto com a câmera) ----------
    A detecção de mãos e o 3D disputam a mesma placa de vídeo. Com a câmera ligada:
@@ -1075,12 +1093,7 @@ function setLite(on){
   renderer.shadowMap.enabled = !on; sun.castShadow = !on;
   scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.needsUpdate = true; }); });
 }
-Object.assign(window.loomAPI, { setLite, collapseProd(){ setProdOpen(false); } });
-window.addEventListener('keydown', e => {
-  if (document.body.classList.contains('hero-on')) return;
-  if (e.target.closest && e.target.closest('input, textarea, select')) return;
-  if (e.key === 'p' || e.key === 'P') $('#prod-btn').click();
-});
+Object.assign(window.loomAPI, { setLite, collapseProd(){} });
 
 const BOUNDS = [[0,.24],[.24,.6],[.6,.86],[.86,1]];
 let curStep = -1;

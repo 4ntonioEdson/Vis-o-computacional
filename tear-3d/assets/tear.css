@@ -128,9 +128,6 @@ input[type=range]{width:100%}
 /* câmera e cursor dos gestos */
 #cam{position:absolute; top:76px; right:calc(20px + var(--pw)); width:210px; aspect-ratio:4/3; border-radius:12px; overflow:hidden;
   border:1px solid var(--line); background:#000; z-index:3; box-shadow:var(--shadow); transition:right .45s var(--ease), top .35s var(--ease)}
-@media (min-width:901px) and (max-width:1480px){
-  body:not(.m) .cycle{left:calc((100% - 310px - var(--pw))/2); max-width:calc(100% - 340px - var(--pw))}
-}
 @media (min-width:901px) and (max-width:1200px){
   body:not(.m) .cycle li{padding:7px 9px; font-size:12.5px}
   body:not(.m) .picks{display:none}
@@ -378,10 +375,6 @@ table.rk .sub2{display:block; font-size:12px; color:var(--muted)}
   table.rk .hide-sm{display:none}
 }
 
-/* entre 901 e 1480 px a barra do ciclo abre espaço à direita para o controle dos pedais; o painel de produção acompanha */
-@media (min-width:901px) and (max-width:1480px){
-  #prod{left:calc((100% - 310px - var(--pw))/2); width:min(560px, calc(100% - 350px - var(--pw)))}
-}
 
 /* celular: com o cartão da peça aberto, o controle dos pedais e o aviso de versão para celular saem da frente */
 @media (max-width:900px){
@@ -391,3 +384,83 @@ table.rk .sub2{display:block; font-size:12px; color:var(--muted)}
 /* escolha do modelo no menu */
 .estilo-seg{display:flex; margin-top:4px}
 .estilo-seg button{flex:1}
+
+/* =====================================================================
+   Organização simples: tela inicial · explorar (vistas + abas) · jogar
+   ===================================================================== */
+/* tela inicial: o tear gira ao fundo */
+#home{position:absolute; inset:0; z-index:7; display:none; align-items:center; padding:24px max(24px, 5vw); pointer-events:none;
+  background:linear-gradient(90deg, color-mix(in srgb, var(--bg2) 55%, transparent) 0%, transparent 55%)}
+body.home-on #home{display:flex}
+.home-card{pointer-events:auto; width:min(470px, 100%); padding:30px 30px 26px}
+.home-kicker{margin:0 0 12px; font-size:12.5px; font-weight:700; color:var(--accent); letter-spacing:.02em}
+#home h1{font-size:clamp(40px, 5.4vw, 60px)}
+.home-lead{margin:14px 0 22px; font-size:16px; line-height:1.55; color:var(--muted)}
+.home-actions{display:flex; gap:10px; flex-wrap:wrap}
+.btn.big{padding:13px 20px; font-size:16px; border-radius:12px}
+.btn.small{padding:6px 11px; font-size:13px}
+.home-actions .btn{flex:1 1 180px}
+.home-link{display:inline-block; margin-top:16px; font-size:14px; font-weight:600; color:var(--accent); text-decoration:none}
+.home-link:hover{text-decoration:underline}
+body.home-on .topbar, body.home-on .cycle, body.home-on #info, body.home-on #panel, body.home-on #scrim,
+body.home-on #hw-status-badge, body.home-on #tip, body.home-on #cam, body.home-on #cursor{display:none !important}
+
+/* barra de cima: marca à esquerda; abas e vistas à direita */
+.topbar{grid-template-columns:minmax(220px, 1fr) auto; row-gap:8px}
+.topbar .brand{grid-row:1 / span 2; display:flex; flex-direction:column; align-items:flex-start; gap:6px}
+.topbar .brand .sub{margin:0}
+.topbar .tabs{grid-column:2; grid-row:1; justify-self:end}
+.topbar .views{grid-column:2; grid-row:2; justify-self:end}
+.tabs button{font-weight:600}
+.home-btn{border:0; background:none; padding:2px 0; color:var(--muted); font-size:13.5px; cursor:pointer}
+.home-btn:hover{color:var(--accent)}
+#cam{top:128px}
+
+/* gaveta das abas: no computador fica ao lado do tear (sem escurecer), e a cena abre espaço */
+@media (min-width:901px){
+  body.panel-open #view{--pw:382px}
+  #scrim{display:none}
+  #panel{width:360px}
+}
+#panel .tab > .note:first-child{margin-bottom:14px}
+
+/* produção dentro da aba */
+#panel #prod{position:static; transform:none; left:auto; bottom:auto; width:auto; display:block; padding:0; overflow:visible;
+  background:none; border:0; box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none; opacity:1; visibility:visible}
+#panel #prod .pbody{display:block; padding:0; max-height:none; overflow:visible; border:0}
+#panel #prod .ph:first-child{margin-top:0}
+
+/* linha do tempo */
+.hist{list-style:none; margin:0 0 0 6px; padding:0 0 0 16px; border-left:2px solid var(--line)}
+.hist li{position:relative; padding:0 0 20px 2px}
+.hist li:last-child{padding-bottom:4px}
+.hist li::before{content:""; position:absolute; left:-24px; top:4px; width:12px; height:12px; border-radius:50%; background:var(--bg1); border:2.5px solid var(--accent)}
+.hist-when{font-size:12.5px; font-weight:700; color:var(--accent)}
+.hist h3{margin:2px 0 4px; font-size:16px; line-height:1.25}
+.hist p{margin:0; font-size:14px; line-height:1.5}
+.hist-foot{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; flex-wrap:wrap}
+.hist-foot a{font-size:12px; color:var(--muted); overflow-wrap:anywhere}
+.hist-foot a:hover{color:var(--accent)}
+
+/* controle dos pedais dentro da aba Circuito */
+#hw-slot #hw-status-badge{position:static; width:auto; max-width:none; margin:0 0 14px; box-shadow:none; background:var(--chip);
+  -webkit-backdrop-filter:none; backdrop-filter:none; opacity:1; visibility:visible; pointer-events:auto}
+#hw-slot #hw-min{display:none}
+
+/* jogar: quem é você */
+.ov-card .ov-step{margin:0 0 6px; font-size:12.5px; font-weight:700; color:var(--accent); letter-spacing:.02em}
+.ov-tabs{margin:14px 0 2px; box-shadow:none}
+.ov-tabs button{flex:1; justify-content:center; font-weight:600}
+.ov-card .big-id{font-size:clamp(40px, 11vw, 60px); font-weight:700; letter-spacing:.03em; color:var(--accent); line-height:1.05;
+  margin:6px 0 12px; font-variant-numeric:tabular-nums; font-variation-settings:"wdth" 80; text-align:center}
+.ov-card .btn.ghost{color:var(--ink)}
+
+@media (max-width:900px){
+  #home{align-items:flex-end; padding:14px; background:linear-gradient(0deg, color-mix(in srgb, var(--bg2) 60%, transparent) 0%, transparent 60%)}
+  .home-card{padding:22px 20px 20px}
+  .home-lead{font-size:15px; margin:10px 0 18px}
+  .topbar .brand{flex-direction:row; align-items:center; flex-wrap:wrap; gap:4px 12px}
+  #tour-btn{display:none}
+  .topbar .views, .topbar .tabs{overflow-x:auto; max-width:100%; align-self:stretch; flex-wrap:nowrap}
+  #cam{top:auto}
+}

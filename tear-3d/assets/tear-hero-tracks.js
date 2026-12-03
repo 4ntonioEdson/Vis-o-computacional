@@ -165,6 +165,20 @@
           console.warn('[TEAR HERO TRACKS] Falha ao carregar manifest.json:', err);
         }
       }
+      // Só entram no catálogo as músicas cujo áudio existe neste servidor.
+      // Os .ogg ficam fora do Git e do site público (direito autoral); no PC do estande eles aparecem sozinhos.
+      if (tracks.length) {
+        const ok = await Promise.all(tracks.map(async (t) => {
+          if (t.isFreeMode) return true;
+          if (!t.audio) return false;
+          try {
+            const r = await fetch(t.audio, { method: 'HEAD', cache: 'no-cache' });
+            const tipo = r.headers.get('content-type') || '';
+            return r.ok && !/text\/html/i.test(tipo);
+          } catch (_) { return false; }
+        }));
+        tracks = tracks.filter((_, i) => ok[i]);
+      }
       // Injeta "Ritmo Livre" automaticamente ao final do catálogo
       if (!tracks.some((t) => t.isFreeMode)) {
         tracks.push(Object.assign({}, FREE_MODE_TRACK));

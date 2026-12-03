@@ -273,7 +273,7 @@
       <!-- TELA 1: SELEÇÃO DE TEMPLATE -->
       <section class="th-screen th-modal-screen" id="th-screen-template" aria-label="Escolha o tecido">
         <div class="th-modal-card glass">
-          <div class="th-kicker">Etapa 1 de 3 • Catálogo de Peças</div>
+          <div class="th-kicker">Catálogo de Peças</div>
           <h2 class="th-modal-title">Escolha o que vai tecer</h2>
           <p class="th-modal-sub">Use os pedais do tear para navegar e acione o batente para confirmar.</p>
 
@@ -315,7 +315,7 @@
       <!-- TELA 2: SELEÇÃO DE MÚSICA (PAINEL DIVIDIDO) -->
       <section class="th-screen th-modal-screen" id="th-screen-track" aria-label="Escolha a música">
         <div class="th-modal-card th-track-modal glass">
-          <div class="th-kicker">Etapa 2 de 3 • Repertório Musical</div>
+          <div class="th-kicker">Repertório Musical</div>
           <h2 class="th-modal-title">Escolha a música para tecer</h2>
           <p class="th-modal-sub">Peça selecionada: <strong id="th-track-tpl-name">Tecido SENAI</strong>. Passe o cursor ou use os pedais para ouvir a prévia do refrão.</p>
 
@@ -359,7 +359,7 @@
       <!-- TELA 3: SELEÇÃO DE DIFICULDADE -->
       <section class="th-screen th-modal-screen" id="th-screen-difficulty" aria-label="Escolha a dificuldade">
         <div class="th-modal-card glass">
-          <div class="th-kicker">Etapa 3 de 3 • Ritmo e Velocidade</div>
+          <div class="th-kicker">Ritmo e Velocidade</div>
           <h2 class="th-modal-title">Escolha o nível de desafio</h2>
           <p class="th-modal-sub">Peça: <strong id="th-diff-tpl-name">Tecido SENAI</strong>. Quanto maior o nível, maior a velocidade e densidade das notas!</p>
 
@@ -531,7 +531,7 @@
           </div>
 
           <div class="th-pedal-legend">
-            <span class="th-legend-pill"><span class="th-dot-0">◀</span> Pedal Esq: Trocar Música</span>
+            <span class="th-legend-pill"><span class="th-dot-0">◀</span> Pedal Esq: <span id="th-res-left-hint">Trocar Música</span></span>
             <span class="th-legend-pill"><span class="th-dot-1">▼</span> Batente: Jogar Novamente</span>
             <span class="th-legend-pill"><span class="th-dot-2">▶</span> Pedal Dir: Trocar Dificuldade</span>
           </div>
@@ -774,7 +774,7 @@
 
     if (state === 'SELECT_TRACK') {
       const tpl = getActiveTemplate();
-      dom['th-context-chip'].textContent = `2/3 • ${tpl ? tpl.name : 'Peça'} • ${track.title}`;
+      dom['th-context-chip'].textContent = `${tpl ? tpl.name : 'Peça'} • ${track.title}`;
     }
 
     if (options.triggerPreview && window.TearHeroAudio) {
@@ -852,7 +852,7 @@
     const track = getActiveTrack();
     const diff = getActiveDiff();
     if (state === 'SELECT_DIFFICULTY') {
-      dom['th-context-chip'].textContent = `3/3 • ${track.title} • ${diff.name}`;
+      dom['th-context-chip'].textContent = `${track.title} • ${diff.name}`;
     }
   }
 
@@ -996,7 +996,7 @@
     dom['th-track-back'].addEventListener('click', () => {
       if (window.TearHeroAudio) window.TearHeroAudio.stopPreview(150);
       playSfx('ui_move');
-      setScreen('SELECT_TEMPLATE');
+      navBack();
     });
     dom['th-track-confirm'].addEventListener('click', () => {
       if (window.TearHeroAudio) window.TearHeroAudio.unlock();
@@ -1006,7 +1006,7 @@
     // Seleção de dificuldade
     dom['th-diff-back'].addEventListener('click', () => {
       playSfx('ui_move');
-      setScreen('SELECT_TRACK');
+      navBack();
     });
     dom['th-diff-start'].addEventListener('click', () => {
       if (window.TearHeroAudio) window.TearHeroAudio.unlock();
@@ -1076,7 +1076,7 @@
     // Resultados
     dom['th-res-tracks'].addEventListener('click', () => {
       playSfx('ui_move');
-      setScreen('SELECT_TRACK');
+      setScreen(firstScreen());
     });
     dom['th-res-replay'].addEventListener('click', () => {
       playSfx('ui_confirm');
@@ -1130,7 +1130,7 @@
         window.TearHeroAudio.stopTrack();
       }
       renderTemplateCarousel();
-      dom['th-context-chip'].textContent = '1/3 • Escolha a peça';
+      dom['th-context-chip'].textContent = 'Escolha a peça';
       updateHwGuide('Pedal Esq/Dir navegam • Batente confirma');
     } else if (showTrack) {
       if (window.TearHeroAudio) {
@@ -1139,7 +1139,7 @@
       }
       const tpl = getActiveTemplate();
       dom['th-track-tpl-name'].textContent = tpl ? tpl.name : 'Peça';
-      dom['th-context-chip'].textContent = '2/3 • Escolha a música';
+      dom['th-context-chip'].textContent = 'Escolha a música';
       updateHwGuide('Pedal Esq/Dir escolhem música • Batente confirma');
 
       ensureTracksLoaded().then(() => {
@@ -1213,7 +1213,36 @@
   function confirmTemplate() {
     if (!templates.length) return;
     playSfx('ui_confirm');
-    setScreen('SELECT_TRACK');
+    setScreen(hasTrackChoice() ? 'SELECT_TRACK' : 'SELECT_DIFFICULTY');
+  }
+
+  // Só mostra uma etapa quando há o que escolher: com uma peça só, pula a peça;
+  // sem áudio de música disponível (só o Ritmo Livre), pula a música.
+  function hasTemplateChoice() {
+    const all = window.TearHeroTemplates ? window.TearHeroTemplates.getAll() : templates;
+    return all.length > 1;
+  }
+  function hasTrackChoice() { return tracks.length > 1; }
+  function firstScreen() {
+    if (hasTemplateChoice()) return 'SELECT_TEMPLATE';
+    if (hasTrackChoice()) return 'SELECT_TRACK';
+    return 'SELECT_DIFFICULTY';
+  }
+  function navBack() {
+    if (state === 'SELECT_DIFFICULTY' && hasTrackChoice()) { setScreen('SELECT_TRACK'); return; }
+    if (hasTemplateChoice()) { setScreen('SELECT_TEMPLATE'); return; }
+    close();
+  }
+  function syncNavLabels() {
+    const tpl = hasTemplateChoice(), trk = hasTrackChoice();
+    if (dom['th-track-back']) dom['th-track-back'].textContent = tpl ? '← Trocar peça' : '← Sair';
+    if (dom['th-diff-back']) dom['th-diff-back'].textContent = trk ? '← Trocar música' : tpl ? '← Trocar peça' : '← Sair';
+    const hint = document.getElementById('th-res-left-hint');
+    if (hint) hint.textContent = trk ? 'Trocar Música' : tpl ? 'Trocar Peça' : 'Trocar Nível';
+    if (dom['th-res-tracks']) {
+      dom['th-res-tracks'].hidden = !(tpl || trk);
+      dom['th-res-tracks'].textContent = trk ? '◀ Músicas' : '◀ Peças';
+    }
   }
 
   function stepDifficulty(dir) {
@@ -2061,7 +2090,7 @@
         else if (evt.sensor === 'pedal_dir') close();
         break;
       case 'RESULTS':
-        if (evt.sensor === 'pedal_esq') { playSfx('ui_move'); setScreen('SELECT_TRACK'); }
+        if (evt.sensor === 'pedal_esq') { playSfx('ui_move'); setScreen(firstScreen()); }
         else if (evt.sensor === 'batente') { playSfx('ui_confirm'); startCountdown(); }
         else if (evt.sensor === 'pedal_dir') { playSfx('ui_move'); setScreen('SELECT_DIFFICULTY'); }
         break;
@@ -2079,8 +2108,7 @@
       e.preventDefault();
       if (state === 'PLAYING') pauseRun();
       else if (state === 'PAUSED') resumeRun();
-      else if (state === 'SELECT_DIFFICULTY') { playSfx('ui_move'); setScreen('SELECT_TRACK'); }
-      else if (state === 'SELECT_TRACK') { playSfx('ui_move'); setScreen('SELECT_TEMPLATE'); }
+      else if (state === 'SELECT_DIFFICULTY' || state === 'SELECT_TRACK') { playSfx('ui_move'); navBack(); }
       else close();
       return;
     }
@@ -3119,7 +3147,15 @@
     syncAutoPowerUI();
     syncMuteUI();
     playSfx('ui_confirm');
-    setScreen('SELECT_TEMPLATE');
+    templates = window.TearHeroTemplates ? window.TearHeroTemplates.getAll() : [];
+    const go = () => {
+      if (state !== 'OPENING') return;
+      selectedTrackIdx = clamp(selectedTrackIdx, 0, Math.max(0, tracks.length - 1));
+      syncNavLabels();
+      setScreen(firstScreen());
+    };
+    state = 'OPENING';
+    ensureTracksLoaded().then(go, go);
   }
 
   function close() {
@@ -3157,6 +3193,7 @@
     if (root) root.classList.remove('open');
     document.body.classList.remove('hero-on');
     if (heroBtn) heroBtn.setAttribute('aria-pressed', 'false');
+    window.dispatchEvent(new CustomEvent('tearhero:fechou'));
   }
 
   function toggle() {
@@ -3187,6 +3224,7 @@
   window.TearHero = {
     open,
     close,
+    preload: () => ensureTracksLoaded().catch(() => []),
     toggle,
     isOpen: () => state !== 'IDLE',
     getState: () => state,
