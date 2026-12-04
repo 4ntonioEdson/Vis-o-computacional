@@ -4,4 +4,4 @@
 [[headers]]
   for = "/*"
   [headers.values]
-    Permissions-Policy = "camera=(self), serial=(self)"
+    Permissions-Policy = "camera=(self), serial=(self), bluetooth=(self)"

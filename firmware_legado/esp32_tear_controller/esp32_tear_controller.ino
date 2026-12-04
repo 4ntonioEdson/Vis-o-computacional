@@ -1,4 +1,7 @@
 /**
+ * ATENÇÃO: firmware ANTIGO (servos + Wi‑Fi). NÃO é o usado pelo site.
+ * O site usa firmware_esp32/firmware_esp32.ino, que envia os eventos dos pedais.
+ *
  * ============================================================================
  * PROJETO TEAR – RAÍZES DO TEAR (SENAI Roberto Simonsen / Extensão)
  * Firmware de Controle e Autonomação (Jidoka) para ESP32

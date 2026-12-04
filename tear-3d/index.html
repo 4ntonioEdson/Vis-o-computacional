@@ -141,8 +141,18 @@
     </div>
 
     <div class="tab" data-tab="circuito">
-      <p class="note">Os pedais e o batente do protótipo têm chaves de fim de curso ligadas a um ESP32. Conecte pelo USB (Chrome ou Edge) ou use os botões abaixo para mover o tear.</p>
+      <p class="note">Os pedais e o batente do protótipo têm chaves de fim de curso ligadas a um ESP32. Conecte pelo cabo USB ou pelo Bluetooth (Chrome ou Edge), ou use os botões abaixo para mover o tear.</p>
       <div id="hw-slot"></div>
+      <details class="hw-ajuda">
+        <summary>Como ligar o ESP32</summary>
+        <ol>
+          <li>Grave no ESP32 o <b>firmware_esp32/firmware_esp32.ino</b> (placa "ESP32 Dev Module"). O <i>esp32_tear_controller</i> antigo não serve.</li>
+          <li>Feche o Monitor Serial do Arduino e a janela "Ponte ESP32" (Python): só um programa usa a USB por vez.</li>
+          <li><b>USB:</b> clique em Conectar USB e escolha a porta "CP210x", "CH340" ou "USB Serial". Se a lista vier vazia, troque o cabo (precisa ser de dados) ou instale o driver.</li>
+          <li><b>Bluetooth:</b> ligue o Bluetooth do computador, clique em Conectar Bluetooth e escolha <b>Tear-ESP32</b>. Não precisa parear no Windows.</li>
+          <li>O LED azul da placa pisca a cada pedal acionado e fica aceso com o Bluetooth conectado.</li>
+        </ol>
+      </details>
       <div class="row"><a class="btn" href="caminho_corrente_pedais.html">Ver o caminho da corrente</a></div>
       <p class="note">O simulador mostra o esquema do ESP32, os resistores internos e o que acontece em cada pino quando um pedal é acionado.</p>
     </div>

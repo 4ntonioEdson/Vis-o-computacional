@@ -23,15 +23,20 @@ if command -v pkill > /dev/null 2>&1; then
     pkill -f "http\.server 8000" 2>/dev/null || true
 fi
 
-echo "[1/2] Iniciando Servidor Web Three.js na porta 8000 ($WEB_DIR)..."
+echo "Iniciando Servidor Web Three.js na porta 8000 ($WEB_DIR)..."
 python3 -m http.server 8000 --directory "$WEB_DIR" > /tmp/tear_http.log 2>&1 &
 HTTP_PID=$!
 echo "Servidor HTTP iniciado com PID $HTTP_PID (http://localhost:8000/index.html)"
 
-echo "[2/2] Iniciando Ponte Serial-WebSocket na porta 8765..."
-$PY "$SCRIPT_DIR/bridge/bridge_serial_ws.py" > /tmp/tear_bridge.log 2>&1 &
-BRIDGE_PID=$!
-echo "Ponte ESP32 iniciada com PID $BRIDGE_PID"
+# A ponte Python é opcional: o site conecta direto pelo "Conectar USB" ou "Conectar Bluetooth".
+# Ela ocupa a porta USB do ESP32, então só sobe com: ./iniciar_tudo.sh --ponte
+BRIDGE_PID=""
+if [ "$1" = "--ponte" ]; then
+    echo "[2/2] Iniciando a ponte Python (opcional) na porta 8765..."
+    $PY "$SCRIPT_DIR/bridge/bridge_serial_ws.py" > /tmp/tear_bridge.log 2>&1 &
+    BRIDGE_PID=$!
+    echo "Ponte ESP32 iniciada com PID $BRIDGE_PID"
+fi
 
 echo "$HTTP_PID $BRIDGE_PID" > /tmp/tear_pids.txt
 
@@ -46,6 +51,6 @@ fi
 echo "=========================================================="
 echo "Sistema em execução!"
 echo "HTTP: http://localhost:8000/index.html"
-echo "Logs: /tmp/tear_http.log e /tmp/tear_bridge.log"
+echo "No site, aba Circuito: Conectar USB ou Conectar Bluetooth (Chrome/Edge)"
 echo "Para parar os serviços execute: kill $HTTP_PID $BRIDGE_PID"
 echo "=========================================================="

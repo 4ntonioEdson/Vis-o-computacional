@@ -85,12 +85,20 @@ def detect_esp32_port() -> str:
     for p in ports:
         logger.info(f"  - {p.device}: {p.description} [{p.hwid}]")
 
-    # Palavras-chave típicas de adaptadores ESP32 (CP210x, CH340, FTDI, USB Serial)
-    keywords = ["cp210", "ch340", "ch341", "ftdi", "usb serial", "esp", "silicon labs", "wch", "usb"]
-    for p in ports:
-        desc = f"{p.device} {p.description} {p.hwid}".lower()
-        if any(k in desc for k in keywords):
-            return p.device
+    # Portas "Serial padrão por link Bluetooth" do Windows (BTHENUM) não são o ESP32 pela USB
+    def is_bluetooth(p) -> bool:
+        desc = f"{p.description} {p.hwid}".lower()
+        return "bthenum" in desc or "bluetooth" in desc
+
+    ports = [p for p in ports if not is_bluetooth(p)]
+
+    # Chips USB-serial usados nas placas ESP32 (CP210x, CH340/CH9102, FTDI) e USB nativo da Espressif (303A)
+    keywords = ["cp210", "ch340", "ch341", "ch910", "ftdi", "silicon labs", "wch", "303a", "esp32", "usb serial", "usb-serial", "usb"]
+    for k in keywords:
+        for p in ports:
+            desc = f"{p.device} {p.description} {p.hwid}".lower()
+            if k in desc:
+                return p.device
 
     # Ignora portas ttyS* virtuais/legadas no Linux
     valid_ports = [p.device for p in ports if not p.device.startswith("/dev/ttyS")]

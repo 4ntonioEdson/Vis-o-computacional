@@ -37,13 +37,22 @@ Atalhos: `H` história, `P` produção, `1/2/3` (ou `A/S/D`) pedais e batente, `
 | `jogo.js` | Fluxo "Quem é você" → TearHero → ranking |
 | `historia.js` | Os 8 marcos da linha do tempo, com fontes |
 | `conta.js` | Cadastro, ID e ranking no Supabase (só funções RPC) |
-| `tear-hardware.js` | ESP32 por Web Serial e pedais virtuais |
+| `tear-hardware.js` | ESP32 por USB (Web Serial) e Bluetooth (Web Bluetooth), diagnóstico e pedais virtuais |
 | `tear-hero*.js` | Motor do TearHero, partituras, áudio e catálogo de músicas |
 | `gestos.js` | Controle por gestos (MediaPipe) |
 
 ## Músicas do TearHero
 
 O catálogo fica em `assets/tracks/manifest.json`. Os arquivos de áudio (`audio.ogg`) e as capas **não vão para o Git nem para o site público**, porque são músicas comerciais. O jogo mostra uma música só quando o áudio dela existe no servidor. No site público aparece apenas o *Ritmo Livre*, o único modo que conta para o ranking online. No computador do estande, com os `.ogg` na pasta da faixa, as músicas aparecem sozinhas e guardam o recorde no navegador.
+
+## ESP32 (pedais e batente)
+
+O site conecta direto com o ESP32 pela aba **Circuito**, no Chrome ou Edge:
+
+- **Conectar USB:** Web Serial.
+- **Conectar Bluetooth:** Web Bluetooth, com o nome `Tear-ESP32`.
+
+O firmware é o `firmware_esp32/firmware_esp32.ino` e compila no pacote esp32 3.x e 4.x. O passo a passo e a tabela de problemas estão em [docs/ESP32_CONEXAO.md](docs/ESP32_CONEXAO.md). A ponte Python (`bridge/`) virou opcional (`iniciar_com_ponte.bat`).
 
 ## Rodar localmente
 

@@ -1,9 +1,10 @@
 /**
  * PROJETO TEAR – RAÍZES DO TEAR
  * Integração de Hardware e Simulação Virtual:
- *   1. Web Serial API (USB direto no navegador via HTTPS/Netlify ou localhost — sem Python)
- *   2. Modo Virtual (botões interativos na tela + atalhos 1/A, 2/S, 3/D)
- *   3. WebSocket local (fallback opcional para bridge_serial_ws.py em localhost)
+ *   1. USB direto no navegador (Web Serial API, Chrome/Edge) — sem Python
+ *   2. Bluetooth direto no navegador (Web Bluetooth, Chrome/Edge) — ESP32 "Tear-ESP32"
+ *   3. Modo Virtual (botões na tela + atalhos 1/A, 2/S, 3/D)
+ *   4. WebSocket local (ponte Python opcional, só em http://localhost)
  *
  * Eventos suportados:
  * - pedal_esq (press/release) -> Quadro 1 / Abertura da cala + naveta
@@ -17,6 +18,7 @@
   const isLocalHost = WS_HOST === 'localhost' || WS_HOST === '127.0.0.1' || WS_HOST === '';
   const WS_URL = 'ws://' + (WS_HOST || 'localhost') + ':8765';
   const supportsWebSerial = typeof navigator !== 'undefined' && 'serial' in navigator;
+  const supportsWebBluetooth = typeof navigator !== 'undefined' && 'bluetooth' in navigator;
 
   let ws = null;
   let reconnectInterval = 4000;
@@ -25,7 +27,6 @@
   // Estado da conexão Web Serial
   let serialPort = null;
   let serialReader = null;
-  let serialReadableClosed = null;
   let serialStopping = false;
 
   // Estado do hardware / simulação
@@ -33,7 +34,7 @@
   const NEXT_ACTION = { pedal_esq: 'batente_1', batente_1: 'pedal_dir', pedal_dir: 'batente_2', batente_2: 'pedal_esq' };
 
   const hwState = {
-    mode: 'virtual', // 'virtual' | 'serial' | 'ws'
+    mode: 'virtual', // 'virtual' | 'serial' | 'ble' | 'ws'
     connected: false,
     pedal_esq: false,
     pedal_dir: false,
@@ -63,8 +64,14 @@
       <div class="hw-body">
         <div class="hw-actions">
           ${supportsWebSerial
-            ? `<button id="hw-serial-btn" class="hw-btn" type="button" title="Conectar o ESP32 pela porta USB (Chrome ou Edge)">Conectar USB</button>`
-            : `<span class="hw-nousb" title="Use Chrome ou Edge no computador para conectar o ESP32 via USB">USB: use Chrome ou Edge</span>`}
+            ? `<button id="hw-serial-btn" class="hw-btn" type="button" title="Conectar o ESP32 pelo cabo USB">Conectar USB</button>`
+            : ''}
+          ${supportsWebBluetooth
+            ? `<button id="hw-ble-btn" class="hw-btn" type="button" title="Conectar o ESP32 (Tear-ESP32) pelo Bluetooth">Conectar Bluetooth</button>`
+            : ''}
+          ${!supportsWebSerial && !supportsWebBluetooth
+            ? `<span class="hw-nousb" title="O Firefox e o Safari não conectam com o ESP32">Para o ESP32, use Chrome ou Edge</span>`
+            : ''}
           <button id="hw-auto-btn" class="hw-btn ghost" type="button" hidden title="Voltar à tecelagem automática">▶ Automático</button>
         </div>
         <div id="hw-sensors-indicators" class="hw-keys">
@@ -73,6 +80,7 @@
           <button id="hw-led-pedal-dir" class="hw-key" type="button" data-sensor="pedal_dir" title="Pedal direito (tecla 3 ou D)"><b>Pedal dir</b><small>3 · D</small></button>
         </div>
         <div id="hw-guide" class="hw-guide">Clique nos botões ou use 1, 2 e 3</div>
+        <div id="hw-diag" class="hw-diag" hidden></div>
       </div>
     `;
     document.body.appendChild(badge);
@@ -91,15 +99,19 @@
     minBtn.addEventListener('click', () => setMin(!badge.classList.contains('min')));
     window.tearHW = Object.assign(window.tearHW || {}, { expand(){ setMin(false); } });
 
-    // Eventos do botão Web Serial
+    // Botões de conexão com o ESP32
     const serialBtn = document.getElementById('hw-serial-btn');
     if (serialBtn) {
       serialBtn.addEventListener('click', () => {
-        if (serialPort) {
-          disconnectWebSerial();
-        } else {
-          connectWebSerial();
-        }
+        if (serialPort) disconnectWebSerial();
+        else connectWebSerial();
+      });
+    }
+    const bleBtn = document.getElementById('hw-ble-btn');
+    if (bleBtn) {
+      bleBtn.addEventListener('click', () => {
+        if (bleDevice) disconnectBluetooth();
+        else connectBluetooth();
       });
     }
 
@@ -195,14 +207,24 @@
     const autoBtn = document.getElementById('hw-auto-btn');
     if (!dot || !text) return;
 
-    const live = hwState.connected && (hwState.mode === 'serial' || hwState.mode === 'ws');
+    const live = hwState.connected && hwState.mode !== 'virtual';
     dot.classList.toggle('on', live);
-    text.textContent = hwState.mode === 'serial' && live ? 'ESP32 via USB' : hwState.mode === 'ws' && live ? 'ESP32 via ponte Python' : 'Modo virtual';
+    text.textContent = !live ? (hwState.mode === 'ble' ? 'Bluetooth: reconectando' : 'Modo virtual')
+      : hwState.mode === 'serial' ? 'ESP32 via USB'
+      : hwState.mode === 'ble' ? 'ESP32 via Bluetooth'
+      : 'ESP32 via ponte Python';
     if (serialBtn){
       const on = hwState.mode === 'serial' && live;
       serialBtn.textContent = on ? 'Desconectar USB' : 'Conectar USB';
       serialBtn.classList.toggle('danger', on);
     }
+    const bleBtn = document.getElementById('hw-ble-btn');
+    if (bleBtn){
+      const on = Boolean(bleDevice);
+      bleBtn.textContent = on ? 'Desconectar Bluetooth' : 'Conectar Bluetooth';
+      bleBtn.classList.toggle('danger', on);
+    }
+    if (typeof refreshDiag === 'function') refreshDiag();
     const badge = document.getElementById('hw-status-badge');
     if (badge) badge.classList.toggle('hero-mode', Boolean(inputInterceptor));
     if (autoBtn) {
@@ -381,134 +403,357 @@
   }
 
   // ==========================================================
-  // 1. WEB SERIAL API (USB direto no navegador, sem Python)
+  // 1. CONEXÃO COM O ESP32: USB (Web Serial) e Bluetooth (Web Bluetooth)
   // ==========================================================
-  function processIncomingLine(rawLine) {
-    const line = rawLine.trim();
-    if (!line) return;
-    try {
-      const payload = JSON.parse(line);
-      if (payload.sensor && payload.action) {
-        handleHardwareEvent(payload);
-      } else if (payload.event) {
-        console.log('[USB SERIAL INFO]', payload.message || payload.event);
-      }
-    } catch (e) {
-      // Ignora linhas de boot do ESP32 ou logs não-JSON
-    }
+  // O firmware certo é firmware_esp32/firmware_esp32.ino. Ele manda uma linha JSON por evento e
+  // responde "ping" com {"event":"hello",...}. Assim dá para dizer exatamente o que está errado.
+  const NUS_SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+  const NUS_RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+  const NUS_TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+  const NOME_SENSOR = { pedal_esq: 'pedal esq', pedal_dir: 'pedal dir', batente: 'batente' };
+
+  // diagnóstico do que chega do ESP32
+  const diag = { linhas: 0, json: 0, outras: 0, hello: null, ultima: '', ultimoSensor: '' };
+  let verifyTimer = null;
+  function resetDiag() { diag.linhas = diag.json = diag.outras = 0; diag.hello = null; diag.ultima = ''; diag.ultimoSensor = ''; }
+  function setDiag(text) {
+    const el = document.getElementById('hw-diag');
+    if (!el) return;
+    el.textContent = text || '';
+    el.hidden = !text;
+  }
+  function refreshDiag() {
+    if (!hwState.connected || hwState.mode === 'virtual') { setDiag(''); return; }
+    const partes = [];
+    if (diag.hello) partes.push('Firmware v' + (diag.hello.versao || 1));
+    if (diag.ultimoSensor) partes.push('último: ' + diag.ultimoSensor);
+    else if (diag.linhas) partes.push(diag.linhas + ' linha(s) recebida(s)');
+    setDiag(partes.join(' · '));
   }
 
-  async function connectWebSerial() {
-    if (!supportsWebSerial) return;
+  function processIncomingLine(rawLine) {
+    const line = String(rawLine || '').trim();
+    if (!line) return;
+    diag.linhas++;
+    diag.ultima = line.slice(0, 80);
+    let payload = null;
+    try { payload = JSON.parse(line); } catch (_) { payload = null; }
+    if (!payload || typeof payload !== 'object') {
+      diag.outras++;  // linha de boot do ESP32 ou de outro programa
+      refreshDiag();
+      return;
+    }
+    diag.json++;
+    if (payload.sensor && payload.action) {
+      diag.ultimoSensor = (NOME_SENSOR[payload.sensor] || payload.sensor) + (payload.action === 'press' ? ' ↓' : ' ↑');
+      if (!diag.hello) diag.hello = { versao: 1 };
+      refreshDiag();
+      handleHardwareEvent(payload);
+      return;
+    }
+    if (payload.event === 'hello' || payload.event === 'system_ready') {
+      const primeira = !diag.hello || !diag.hello.fw;
+      diag.hello = { versao: payload.versao || 1, fw: payload.fw || 'v1' };
+      refreshDiag();
+      if (primeira && hwState.mode !== 'virtual') confirmarConexao();
+      return;
+    }
+    console.log('[ESP32]', payload);
+  }
 
+  function nomeTransporte(m) { return m === 'ble' ? 'Bluetooth' : m === 'ws' ? 'ponte Python' : 'USB'; }
+  function confirmarConexao() {
+    setGuideText('ESP32 pronto via ' + nomeTransporte(hwState.mode) + '! Pise no pedal esquerdo', '#2ecc71');
+  }
+  // Depois de conectar, confere se o ESP32 respondeu e explica o que fazer se não respondeu
+  function agendarVerificacao(modo) {
+    clearTimeout(verifyTimer);
+    verifyTimer = setTimeout(() => {
+      if (!hwState.connected || hwState.mode !== modo) return;
+      if (diag.hello) return;
+      if (diag.json) { confirmarConexao(); return; }
+      if (diag.outras) {
+        setGuideText('O ESP32 respondeu, mas com outro programa. Grave o firmware_esp32.ino nele.', '#e74c3c');
+        setDiag('Recebido: ' + diag.ultima);
+        return;
+      }
+      if (modo === 'ble') {
+        setGuideText('Bluetooth conectado. Pise num pedal para testar (sem resposta ao teste automático).', '#74c0fc');
+      } else {
+        setGuideText('A porta abriu, mas o ESP32 não respondeu. Aperte o botão EN/RST da placa ou escolha outra porta.', '#e74c3c');
+      }
+    }, 3000);
+  }
+
+  // ---------- USB (Web Serial) ----------
+  let serialWriter = null;
+  let serialBusy = false;
+
+  async function enviarSerial(texto) {
     try {
-      const port = await navigator.serial.requestPort();
-      await port.open({ baudRate: 115200 });
+      if (!serialPort || !serialPort.writable) return;
+      if (!serialWriter) serialWriter = serialPort.writable.getWriter();
+      await serialWriter.write(new TextEncoder().encode(texto));
+    } catch (_) {}
+  }
 
+  function explicarErroUSB(err) {
+    const n = err && err.name;
+    const msg = String((err && err.message) || '');
+    if (n === 'NetworkError' || n === 'InvalidStateError' || /open|busy|access/i.test(msg)) {
+      return 'A porta USB está em uso. Feche a janela "Ponte ESP32" (Python) e o Monitor Serial do Arduino e tente de novo.';
+    }
+    if (n === 'SecurityError') return 'O navegador bloqueou a USB nesta página. Abra o site direto no Chrome ou Edge (não dentro de outro app).';
+    return 'Não foi possível abrir a porta USB (' + (n || 'erro') + '). Tire e coloque o cabo e tente de novo.';
+  }
+
+  async function connectWebSerial(portaConhecida) {
+    if (!supportsWebSerial || serialBusy) return;
+    serialBusy = true;
+    let port = portaConhecida || null;
+    try {
+      if (!port) port = await navigator.serial.requestPort();
+      await disconnectBluetooth(true);
+      if (ws) { try { ws.close(); } catch (_) {} }
+      setGuideText('Abrindo a porta USB...', '#74c0fc');
+      await port.open({ baudRate: 115200, bufferSize: 4096 });
+      // Com DTR/RTS desligados o ESP32 roda normalmente (não fica preso em reset ou em modo de gravação)
+      // (placas com USB nativo da Espressif, VID 0x303A, precisam do DTR ligado; nelas não mexemos)
+      let info = {};
+      try { info = port.getInfo ? port.getInfo() : {}; } catch (_) {}
+      if (info.usbVendorId !== 0x303a) {
+        try { await port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (_) {}
+      }
       serialPort = port;
       serialStopping = false;
-
-      // Encerra eventual WebSocket local se estiver usando USB direto
-      if (ws) {
-        try { ws.close(); } catch (_) {}
-      }
-
+      resetDiag();
       hwState.mode = 'serial';
       hwState.connected = true;
       updateHUD();
-      setGuideText('ESP32 conectado! Pise no Pedal Esquerdo', '#2ecc71');
-
-      const textDecoder = new TextDecoderStream();
-      serialReadableClosed = port.readable.pipeTo(textDecoder.writable);
-      serialReader = textDecoder.readable.getReader();
-
-      let buffer = '';
-      while (!serialStopping) {
-        const { value, done } = await serialReader.read();
-        if (done) break;
-        if (value) {
-          buffer += value;
-          const lines = buffer.split(/\r?\n/);
-          buffer = lines.pop(); // Mantém trecho incompleto para o próximo chunk
-          for (const line of lines) {
-            processIncomingLine(line);
-          }
-        }
-      }
+      setGuideText('USB aberta. Conferindo o ESP32...', '#74c0fc');
+      serialBusy = false;
+      setTimeout(() => enviarSerial('ping\n'), 400);
+      setTimeout(() => { if (!diag.hello) enviarSerial('ping\n'); }, 1600);
+      agendarVerificacao('serial');
+      lerSerial(port);
     } catch (err) {
+      serialBusy = false;
       if (err && err.name === 'NotFoundError') {
-        // Usuário cancelou a seleção da porta serial
+        if (!portaConhecida) setGuideText('Nenhuma porta escolhida. Se a lista veio vazia: use um cabo de dados e instale o driver CP210x ou CH340.', '#e74c3c');
         return;
       }
       console.error('[WEB SERIAL]', err);
-      const busy = err && (err.name === 'NetworkError' || err.name === 'InvalidStateError');
-      setGuideText(
-        busy ? 'Porta USB ocupada (feche IDE/Python)' : 'Erro ao conectar na porta USB',
-        '#e74c3c'
-      );
+      setGuideText(explicarErroUSB(err), '#e74c3c');
+      try { if (port && port !== serialPort) await port.close(); } catch (_) {}
+      await disconnectWebSerial(true);
+    }
+  }
+
+  async function lerSerial(port) {
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (port.readable && !serialStopping) {
+      try {
+        serialReader = port.readable.getReader();
+        while (true) {
+          const { value, done } = await serialReader.read();
+          if (done) break;
+          if (!value) continue;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop();
+          if (buffer.length > 2000) buffer = '';
+          lines.forEach(processIncomingLine);
+        }
+      } catch (err) {
+        // erros de leitura (ruído, reinício do ESP32) não derrubam a conexão; a porta perdida, sim
+        if (!serialStopping) console.warn('[WEB SERIAL] leitura:', err && err.name);
+      } finally {
+        try { serialReader && serialReader.releaseLock(); } catch (_) {}
+        serialReader = null;
+      }
+    }
+    if (!serialStopping && serialPort === port) {
+      setGuideText('O ESP32 saiu da USB. Ligue o cabo de novo para reconectar.', '#e74c3c');
       await disconnectWebSerial(true);
     }
   }
 
   async function disconnectWebSerial(keepGuide = false) {
     serialStopping = true;
-    try {
-      if (serialReader) {
-        await serialReader.cancel();
-        serialReader.releaseLock();
-        serialReader = null;
-      }
-    } catch (_) {}
-
-    try {
-      if (serialReadableClosed) {
-        await serialReadableClosed.catch(() => {});
-        serialReadableClosed = null;
-      }
-    } catch (_) {}
-
-    try {
-      if (serialPort) {
-        await serialPort.close();
-        serialPort = null;
-      }
-    } catch (_) {
-      serialPort = null;
+    clearTimeout(verifyTimer);
+    const port = serialPort;
+    serialPort = null;
+    try { if (serialReader) await serialReader.cancel(); } catch (_) {}
+    try { if (serialWriter) { serialWriter.releaseLock(); } } catch (_) {}
+    serialWriter = null;
+    try { if (port) await port.close(); } catch (_) {}
+    if (hwState.mode === 'serial') {
+      hwState.mode = 'virtual';
+      hwState.connected = false;
     }
-
-    hwState.mode = 'virtual';
-    hwState.connected = false;
     updateHUD();
-    if (!keepGuide) {
-      setGuideText('USB desconectado. Modo Virtual ativo.');
-    }
+    if (!keepGuide) setGuideText('USB desconectada. Modo virtual ativo.');
   }
 
   if (supportsWebSerial) {
     navigator.serial.addEventListener('disconnect', (event) => {
       if (serialPort && event.target === serialPort) {
-        disconnectWebSerial();
+        setGuideText('O ESP32 saiu da USB. Ligue o cabo de novo para reconectar.', '#e74c3c');
+        disconnectWebSerial(true);
       }
     });
+    // ESP32 já autorizado antes neste navegador: ao ligar o cabo, conecta sozinho
+    navigator.serial.addEventListener('connect', (event) => {
+      if (!serialPort && !bleDevice) connectWebSerial(event.target);
+    });
+  }
+  async function autoConectarUSB() {
+    if (!supportsWebSerial) return;
+    try {
+      const portas = await navigator.serial.getPorts();
+      if (portas.length === 1 && !serialPort && !bleDevice) connectWebSerial(portas[0]);
+    } catch (_) {}
+  }
+
+  // ---------- Bluetooth (Web Bluetooth) ----------
+  let bleDevice = null;
+  let bleRx = null;
+  let bleTx = null;
+  let bleBuffer = '';
+  let bleManualClose = false;
+  let bleRetries = 0;
+  const bleDecoder = new TextDecoder();
+
+  function onBleData(event) {
+    const dv = event.target.value;
+    bleBuffer += bleDecoder.decode(new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength), { stream: true });
+    const lines = bleBuffer.split(/\r?\n/);
+    bleBuffer = lines.pop();
+    if (bleBuffer.length > 1000) bleBuffer = '';
+    lines.forEach(processIncomingLine);
+  }
+
+  async function enviarBLE(texto) {
+    if (!bleRx) return;
+    try {
+      const dados = new TextEncoder().encode(texto);
+      if (bleRx.writeValueWithoutResponse && bleRx.properties.writeWithoutResponse) await bleRx.writeValueWithoutResponse(dados);
+      else await bleRx.writeValue(dados);
+    } catch (_) {}
+  }
+
+  async function abrirGattBLE(device) {
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(NUS_SERVICE);
+    bleTx = await service.getCharacteristic(NUS_TX);
+    try { bleRx = await service.getCharacteristic(NUS_RX); } catch (_) { bleRx = null; }
+    bleTx.addEventListener('characteristicvaluechanged', onBleData);
+    await bleTx.startNotifications();
+    bleBuffer = '';
+    resetDiag();
+    hwState.mode = 'ble';
+    hwState.connected = true;
+    bleRetries = 0;
+    updateHUD();
+    setGuideText('Bluetooth conectado. Conferindo o ESP32...', '#74c0fc');
+    setTimeout(() => enviarBLE('ping\n'), 300);
+    agendarVerificacao('ble');
+  }
+
+  function explicarErroBLE(err) {
+    const n = err && err.name;
+    if (n === 'NotFoundError') {
+      return 'Nenhum Tear-ESP32 escolhido. Se não apareceu na lista: confira se o ESP32 está ligado com o firmware_esp32.ino e feche a ponte Python (ela pode estar conectada a ele).';
+    }
+    if (n === 'SecurityError') return 'O navegador bloqueou o Bluetooth nesta página. Abra o site direto no Chrome ou Edge.';
+    if (n === 'NotSupportedError') return 'O ESP32 não tem o serviço esperado. Grave o firmware_esp32.ino.';
+    if (n === 'NetworkError') return 'O ESP32 não aceitou a conexão. Aperte EN/RST na placa e tente de novo.';
+    return 'Não foi possível conectar pelo Bluetooth (' + (n || 'erro') + ').';
+  }
+
+  async function connectBluetooth() {
+    if (!supportsWebBluetooth || bleDevice) return;
+    try {
+      if (navigator.bluetooth.getAvailability && !(await navigator.bluetooth.getAvailability())) {
+        setGuideText('O Bluetooth do computador está desligado ou não existe. Ligue-o e tente de novo.', '#e74c3c');
+        return;
+      }
+    } catch (_) {}
+    let device = null;
+    try {
+      device = await navigator.bluetooth.requestDevice({
+        filters: [{ services: [NUS_SERVICE] }, { namePrefix: 'Tear' }],
+        optionalServices: [NUS_SERVICE]
+      });
+      if (serialPort) await disconnectWebSerial(true);
+      if (ws) { try { ws.close(); } catch (_) {} }
+      bleDevice = device;
+      bleManualClose = false;
+      device.addEventListener('gattserverdisconnected', onBleDisconnected);
+      setGuideText('Conectando ao ' + (device.name || 'ESP32') + '...', '#74c0fc');
+      await abrirGattBLE(device);
+    } catch (err) {
+      console.error('[WEB BLUETOOTH]', err);
+      if (err && err.name === 'NotFoundError' && !device) {
+        setGuideText(explicarErroBLE(err), '#e74c3c');
+      } else {
+        setGuideText(explicarErroBLE(err), '#e74c3c');
+      }
+      await disconnectBluetooth(true);
+    }
+  }
+
+  async function onBleDisconnected() {
+    if (bleManualClose || !bleDevice) return;
+    hwState.connected = false;
+    updateHUD();
+    // tenta voltar sozinho algumas vezes (ESP32 reiniciou ou saiu do alcance)
+    while (bleDevice && !bleManualClose && bleRetries < 4) {
+      bleRetries++;
+      setGuideText('Bluetooth caiu. Reconectando (' + bleRetries + '/4)...', '#74c0fc');
+      await new Promise((r) => setTimeout(r, 800 * bleRetries));
+      try { await abrirGattBLE(bleDevice); return; } catch (_) {}
+    }
+    if (!bleManualClose) {
+      setGuideText('O Bluetooth caiu. Clique em "Conectar Bluetooth" de novo.', '#e74c3c');
+      await disconnectBluetooth(true);
+    }
+  }
+
+  async function disconnectBluetooth(keepGuide = false) {
+    const device = bleDevice;
+    if (!device) return;
+    bleManualClose = true;
+    clearTimeout(verifyTimer);
+    try { if (bleTx) bleTx.removeEventListener('characteristicvaluechanged', onBleData); } catch (_) {}
+    try { if (device.gatt && device.gatt.connected) device.gatt.disconnect(); } catch (_) {}
+    bleDevice = null; bleTx = null; bleRx = null;
+    if (hwState.mode === 'ble') {
+      hwState.mode = 'virtual';
+      hwState.connected = false;
+    }
+    updateHUD();
+    if (!keepGuide) setGuideText('Bluetooth desconectado. Modo virtual ativo.');
   }
 
   // ==========================================================
-  // 2. WEBSOCKET LOCAL (Fallback opcional para localhost)
+  // 2. WEBSOCKET LOCAL (ponte Python opcional, só em http://localhost)
   // ==========================================================
   function connectWebSocket() {
-    // Em HTTPS (ex.: Netlify), navegadores bloqueiam ws:// inseguro (Mixed Content).
-    // Nesses ambientes usamos Web Serial API e o Modo Virtual.
-    if (isHttps || !isLocalHost || serialPort) return;
+    // Em HTTPS (ex.: Netlify) o navegador bloqueia ws:// inseguro; lá a conexão é direta (USB ou Bluetooth).
+    if (isHttps || !isLocalHost || serialPort || bleDevice) return;
 
     try {
       ws = new WebSocket(WS_URL);
 
       ws.onopen = function () {
-        if (serialPort) { ws.close(); return; }
+        if (serialPort || bleDevice) { ws.close(); return; }
+        resetDiag();
         hwState.mode = 'ws';
         hwState.connected = true;
         updateHUD();
-        setGuideText('Bridge Python conectado! Pise no Pedal Esq', '#2ecc71');
+        setGuideText('Ponte Python ligada. Esperando o ESP32...', '#74c0fc');
         if (reconnectTimer) {
           clearTimeout(reconnectTimer);
           reconnectTimer = null;
@@ -539,7 +784,7 @@
   }
 
   function scheduleReconnect() {
-    if (isHttps || !isLocalHost || serialPort) return;
+    if (isHttps || !isLocalHost || serialPort || bleDevice) return;
     if (!reconnectTimer) {
       reconnectTimer = setTimeout(() => {
         reconnectTimer = null;
@@ -606,6 +851,7 @@
   window.tearHW = Object.assign(window.tearHW || {}, {
     reset(){ hwState.expectedAction = 'pedal_esq'; hwState.pedal_esq = hwState.pedal_dir = hwState.batente = false; setGuideText('Comece pelo pedal esquerdo'); updateHUD(); },
     mode(){ return hwState.connected ? hwState.mode : 'virtual'; },
+    diagnostico(){ return Object.assign({ modo: hwState.mode, conectado: hwState.connected }, diag); },
     refresh(){ updateHUD(); },
     guide(msg, tone){ setGuideText(msg, tone); }
   });
@@ -648,6 +894,7 @@
     updateHUD();
     setupKeyboardControls();
     connectWebSocket();
+    autoConectarUSB();
   }
 
   let hwInitialized = false;

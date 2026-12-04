@@ -464,3 +464,11 @@ body.home-on #hw-status-badge, body.home-on #tip, body.home-on #cam, body.home-o
   .topbar .views, .topbar .tabs{overflow-x:auto; max-width:100%; align-self:stretch; flex-wrap:nowrap}
   #cam{top:auto}
 }
+
+/* diagnóstico da conexão com o ESP32 */
+.hw-actions{flex-wrap:wrap}
+.hw-diag{font-size:11.5px; text-align:center; color:var(--muted); margin-top:-2px; overflow-wrap:anywhere}
+.hw-ajuda{margin:0 0 14px; font-size:13.5px; line-height:1.45}
+.hw-ajuda summary{cursor:pointer; font-weight:600; color:var(--accent)}
+.hw-ajuda ol{margin:8px 0 0; padding-left:20px}
+.hw-ajuda li{margin-bottom:5px}

@@ -141,7 +141,7 @@
   /* ---------- passo 4: resultado → ranking ---------- */
   function modoAtual() {
     const m = window.tearHW && window.tearHW.mode ? window.tearHW.mode() : 'virtual';
-    return m === 'serial' ? 'usb' : m === 'ws' ? 'bridge' : 'virtual';
+    return m === 'serial' ? 'usb' : m === 'ble' ? 'ble' : m === 'ws' ? 'bridge' : 'virtual';
   }
   function slot(html, r) { if (r && r.rodada !== rodada) return null; const el = $('#th-rank-save'); if (el) el.innerHTML = html; return el; }
   function proximaPessoa() {
