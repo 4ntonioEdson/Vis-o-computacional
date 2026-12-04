@@ -486,6 +486,13 @@
   }
 
   // ---------- USB (Web Serial) ----------
+  const USB_ESP32 = [
+    { usbVendorId: 0x10c4 },  // Silicon Labs CP210x
+    { usbVendorId: 0x1a86 },  // WCH CH340 / CH9102
+    { usbVendorId: 0x0403 },  // FTDI
+    { usbVendorId: 0x303a },  // Espressif (USB nativo)
+    { usbVendorId: 0x067b }   // Prolific
+  ];
   let serialWriter = null;
   let serialBusy = false;
 
@@ -512,7 +519,8 @@
     serialBusy = true;
     let port = portaConhecida || null;
     try {
-      if (!port) port = await navigator.serial.requestPort();
+      // Só portas USB dos chips usados em placas ESP32 (some com fones e portas COM de Bluetooth da lista)
+      if (!port) port = await navigator.serial.requestPort({ filters: USB_ESP32 });
       await disconnectBluetooth(true);
       if (ws) { try { ws.close(); } catch (_) {} }
       setGuideText('Abrindo a porta USB...', '#74c0fc');
@@ -539,7 +547,7 @@
     } catch (err) {
       serialBusy = false;
       if (err && err.name === 'NotFoundError') {
-        if (!portaConhecida) setGuideText('Nenhuma porta escolhida. Se a lista veio vazia: use um cabo de dados e instale o driver CP210x ou CH340.', '#e74c3c');
+        if (!portaConhecida) setGuideText('Nenhuma porta escolhida. Se o ESP32 não apareceu na lista, o Windows não o reconheceu: troque o cabo (tem que ser de dados) ou instale o driver CP210x ou CH340. Enquanto isso, dá para usar o Bluetooth.', '#e74c3c');
         return;
       }
       console.error('[WEB SERIAL]', err);
