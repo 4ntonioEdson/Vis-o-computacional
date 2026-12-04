@@ -90,10 +90,12 @@
   posicionarPedais();
 
   /* ---------- produção ao vivo: conta o que a pessoa tece ----------
-     Uma passada = pedal → batente → o outro pedal (o segundo pedal troca a cala e trava a trama;
-     ele também abre a próxima passada). Vale para o ESP32 (USB/Bluetooth), os botões e as teclas.
-     A animação automática não conta. */
-  const pv = { passadas: 0, erros: 0, pedal: null, espera: 'pedal', inicio: 0, ultima: 0 };
+     Ordem do tear: pedal esquerdo → batente → pedal direito → batente → volta ao começo.
+     Cada pedal seguido do batente, na ordem, é uma passada (2 por volta completa).
+     A ordem é a mesma do guia dos pedais (tear-hardware.js), que manda o evento 'tear:acao'.
+     Vale para o ESP32 (USB/Bluetooth), os botões e as teclas. A animação automática não conta. */
+  const pv = { passadas: 0, erros: 0, inicio: 0, ultima: 0, proximo: 'pedal_esq' };
+  const NOME_PASSO = { pedal_esq: 'pedal esquerdo', batente_1: 'batente', pedal_dir: 'pedal direito', batente_2: 'batente' };
   window.prodVivo = {
     get passadas() { return pv.passadas; },
     cm() { return pv.passadas / ppc(); },
@@ -118,40 +120,34 @@
     const h = Math.floor(min / 60), m = Math.round(min - h * 60);
     return h + ' h' + (m ? ' ' + m + ' min' : '');
   }
-  const NOME = { pedal_esq: 'pedal esquerdo', pedal_dir: 'pedal direito', batente: 'batente' };
-  const oposto = (p) => (p === 'pedal_esq' ? 'pedal_dir' : 'pedal_esq');
 
-  function aoAcionar(sensor) {
+  function aoAcionar(d) {
     const agora = performance.now();
-    let msg = '', erro = false, contou = false;
-    if (pv.espera === 'pedal') {
-      if (sensor === 'batente') { erro = true; msg = 'Primeiro um pedal: ele abre a cala para a naveta passar.'; }
-      else { pv.pedal = sensor; pv.espera = 'batente'; msg = 'Cala aberta. Agora o batente.'; }
-    } else if (pv.espera === 'batente') {
-      if (sensor === 'batente') { pv.espera = 'pedal2'; msg = 'Trama batida. Agora o ' + NOME[oposto(pv.pedal)] + '.'; }
-      else if (sensor === pv.pedal) { erro = true; msg = 'Esse pedal já está pisado. Agora é o batente.'; }
-      else { erro = true; pv.pedal = sensor; msg = 'Trocou a cala sem bater a trama. Agora o batente.'; }
-    } else { // espera o outro pedal
-      if (sensor === oposto(pv.pedal)) {
-        pv.passadas++; contou = true;
-        if (!pv.inicio) pv.inicio = agora;
-        pv.ultima = agora;
-        pv.pedal = sensor; pv.espera = 'batente';
-        msg = 'Passada ' + pv.passadas + ' travada! A cala já trocou: agora o batente.';
-      } else if (sensor === 'batente') { erro = true; msg = 'Já bateu. Agora o ' + NOME[oposto(pv.pedal)] + '.'; }
-      else { erro = true; msg = 'É o outro pedal: o ' + NOME[oposto(pv.pedal)] + '.'; }
+    pv.proximo = d.proximo || pv.proximo;
+    let msg;
+    if (!d.ok) {
+      pv.erros++;
+      msg = 'Fora da ordem. Agora é o ' + NOME_PASSO[pv.proximo] + '.';
+    } else if (d.passada) {
+      pv.passadas++;
+      if (!pv.inicio) pv.inicio = agora;
+      pv.ultima = agora;
+      msg = 'Passada ' + pv.passadas + ' batida! Agora o ' + NOME_PASSO[pv.proximo] + '.';
+    } else {
+      msg = 'Cala aberta, a naveta passou. Agora o batente.';
     }
-    if (erro) pv.erros++;
-    desenharPV(msg, erro, contou);
+    desenharPV(msg, !d.ok, d.ok && d.passada);
   }
 
   function zerar() {
-    pv.passadas = 0; pv.erros = 0; pv.pedal = null; pv.espera = 'pedal'; pv.inicio = 0; pv.ultima = 0;
-    desenharPV('Comece pisando num pedal.', false, false);
+    pv.passadas = 0; pv.erros = 0; pv.inicio = 0; pv.ultima = 0; pv.proximo = 'pedal_esq';
+    if (window.tearHW && window.tearHW.reset) window.tearHW.reset();
+    desenharPV('Comece pelo pedal esquerdo.', false, false);
+    set('pv-ult', '–');
   }
 
+  const set = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
   function desenharPV(msg, erro, contou) {
-    const set = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
     const cm = pv.passadas / ppc(), L = comp();
     const pct = Math.min(100, (cm % L) / L * 100);
     const tapetes = Math.floor(cm / L);
@@ -176,18 +172,18 @@
     const m = document.getElementById('pv-msg');
     if (m && msg) { m.textContent = msg; m.dataset.tom = erro ? 'err' : contou ? 'ok' : ''; }
     if (msg) set('pv-ult', erro ? 'a última foi fora' : 'a última foi certa');
-    if (!pv.passadas && !pv.erros && pv.espera === 'pedal') set('pv-ult', '–');
-    document.querySelectorAll('#pv-ordem li').forEach((li) => {
-      li.classList.toggle('vez', li.dataset.passo === pv.espera);
+    document.querySelectorAll('#pv-ordem li[data-passo]').forEach((li) => {
+      li.classList.toggle('vez', li.dataset.passo === pv.proximo);
     });
     const ordem = document.getElementById('pv-ordem');
     if (ordem && contou) { ordem.classList.remove('feito'); void ordem.offsetWidth; ordem.classList.add('feito'); }
   }
 
-  window.addEventListener('tear:acao', (e) => { if (e.detail && e.detail.sensor) aoAcionar(e.detail.sensor); });
+  window.addEventListener('tear:acao', (e) => { if (e.detail && e.detail.sensor) aoAcionar(e.detail); });
   const zb = document.getElementById('pv-zerar'); if (zb) zb.addEventListener('click', zerar);
   ['p-ppc', 'p-L'].forEach((id) => { const el = document.getElementById(id); if (el) el.addEventListener('input', () => desenharPV('', false, false)); });
-  desenharPV('Comece pisando num pedal.', false, false);
+  desenharPV('Comece pelo pedal esquerdo.', false, false);
+  set('pv-ult', '–');
 
   /* ---------- início ---------- */
   const params = new URLSearchParams(location.search);

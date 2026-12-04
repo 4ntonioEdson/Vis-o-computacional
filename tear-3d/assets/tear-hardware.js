@@ -315,22 +315,21 @@
 
     if (!isPressed) return; // Apenas atua no acionamento (press)
 
-    // Avalia a ação contra o ciclo esperado e avisa a página (evento 'tear:acao')
+    // Ordem do tear: pedal esquerdo → batente → pedal direito → batente → volta ao começo.
+    // Cada pedal seguido do batente, na ordem, é uma passada. Fora da ordem não conta e não avança.
     const expected = hwState.expectedAction;
     const expSensor = expected.startsWith('batente') ? 'batente' : expected;
     const ok = sensor === expSensor;
     const passada = ok && sensor === 'batente';
-    window.dispatchEvent(new CustomEvent('tear:acao', { detail: { sensor, ok, passada, expected: expSensor, modo: hwState.mode } }));
-    // A sequência lógica avança na hora do acionamento (não espera a animação terminar):
-    // pedal esq → batente → pedal dir → batente. Acionamento fora da ordem não avança.
     if (ok) hwState.expectedAction = NEXT_ACTION[expected] || 'pedal_esq';
+    window.dispatchEvent(new CustomEvent('tear:acao', {
+      detail: { sensor, ok, passada, expected: expSensor, passo: expected, proximo: hwState.expectedAction, modo: hwState.mode }
+    }));
     updateHUD();
-    if (!ok) {
-      // Fora da ordem: o tear segue o que foi acionado e a sequência se ajusta
-      if (sensor === 'pedal_esq') hwState.expectedAction = 'batente_1';
-      else if (sensor === 'pedal_dir') hwState.expectedAction = 'batente_2';
-      updateHUD();
-    }
+    const fim = (msgOk, tom) => {
+      if (ok) setGuideText(msgOk, tom);
+      else setGuideText('Fora da ordem. Agora: ' + NOME_ACAO[hwState.expectedAction], '#e74c3c');
+    };
 
     // Ativa o modo manual no tear e para a animação contínua automática
     if (window.loomHardware) {
@@ -360,7 +359,7 @@
       await smoothTransitionToT(targetPick + 0.22, 220);
 
       updateHUD();
-      setGuideText('Naveta passou! Agora: batente');
+      fim('Naveta passou! Agora: batente');
       await smoothTransitionToT(targetPick + 0.50, 280);
     }
     else if (sensor === 'batente') {
@@ -379,7 +378,7 @@
 
       await smoothTransitionToT(targetPick + 1.00, 200);
 
-      setGuideText('Passada registrada! Agora: ' + NOME_ACAO[hwState.expectedAction], '#2ecc71');
+      fim('Passada registrada! Agora: ' + NOME_ACAO[hwState.expectedAction], '#2ecc71');
       updateHUD();
     }
     else if (sensor === 'pedal_dir') {
@@ -397,7 +396,7 @@
       await smoothTransitionToT(targetPick + 0.22, 220);
 
       updateHUD();
-      setGuideText('Naveta voltou! Agora: batente');
+      fim('Naveta voltou! Agora: batente');
       await smoothTransitionToT(targetPick + 0.50, 280);
     }
   }

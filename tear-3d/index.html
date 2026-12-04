@@ -9,13 +9,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/tear.css?v=20261203c">
-<link rel="stylesheet" href="assets/tear-hero.css?v=20261203c">
+<link rel="stylesheet" href="assets/tear.css?v=20261203d">
+<link rel="stylesheet" href="assets/tear-hero.css?v=20261203d">
 </head>
 <body class="home-on">
 <div class="app">
   <main id="view" aria-label="Visualização 3D do tear">
-    <div id="cam" hidden><video playsinline muted></video><canvas></canvas><div id="gesto">Procurando as mãos</div></div>
+    <div id="cam" hidden><video playsinline muted></video><canvas></canvas><div id="gesto">Procurando as mãos</div><button class="cam-x" id="cam-x" type="button" aria-label="Desligar a câmera" title="Desligar a câmera">✕</button></div>
     <div id="mbanner" class="glass" hidden>Está no celular? <a href="celular.html">Versão para celular</a><button class="x" id="mbanner-x" aria-label="Fechar aviso">✕</button></div>
     <div id="cursor" hidden><span></span></div>
     <div id="tip" hidden></div>
@@ -100,11 +100,13 @@
     <div class="tab" data-tab="producao">
       <section class="pv" id="pv" aria-live="polite">
         <h3 class="ph">Produção ao vivo</h3>
-        <p class="note">Teça com os pedais, os botões ou as teclas 1, 2 e 3. Cada <b>pedal → batente → outro pedal</b>, nessa ordem, é uma passada.</p>
+        <p class="note">Teça com os pedais, os botões ou as teclas 1, 2 e 3, sempre nesta ordem. Cada pedal seguido do batente é uma passada.</p>
         <ol class="pv-ordem" id="pv-ordem" aria-label="Ordem do tear">
-          <li data-passo="pedal">Pedal</li>
-          <li data-passo="batente">Batente</li>
-          <li data-passo="pedal2">Outro pedal</li>
+          <li data-passo="pedal_esq">Pedal esquerdo</li>
+          <li data-passo="batente_1">Batente</li>
+          <li data-passo="pedal_dir">Pedal direito</li>
+          <li data-passo="batente_2">Batente</li>
+          <li class="pv-volta" aria-label="volta ao começo">↺</li>
         </ol>
         <div class="trio pv-num">
           <div><small>Passadas</small><b id="pv-pass">0</b><span id="pv-ritmo">–</span></div>
@@ -112,7 +114,7 @@
           <div><small>Fora da ordem</small><b id="pv-err">0</b><span id="pv-ult">–</span></div>
         </div>
         <div class="bar a pv-bar"><i id="pv-bar"></i></div>
-        <p class="pv-msg" id="pv-msg">Comece pisando num pedal.</p>
+        <p class="pv-msg" id="pv-msg">Comece pelo pedal esquerdo.</p>
         <p class="x-note" id="pv-proj" hidden></p>
         <div class="row"><button class="btn ghost small" id="pv-zerar" type="button">Zerar contagem</button></div>
       </section>
@@ -229,18 +231,18 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="assets/tear.js?v=20261203c"></script>
-<script src="assets/tear-hardware.js?v=20261203c"></script>
-<script src="assets/tear-hero-templates.js?v=20261203c"></script>
-<script src="assets/tear-hero-tracks.js?v=20261203c"></script>
-<script src="assets/tear-hero-audio.js?v=20261203c"></script>
-<script src="assets/tear-hero.js?v=20261203c"></script>
-<script src="assets/unidades.js?v=20261203c"></script>
-<script src="assets/historia.js?v=20261203c"></script>
-<script src="assets/conta.js?v=20261203c"></script>
-<script src="assets/ui.js?v=20261203c"></script>
-<script src="assets/jogo.js?v=20261203c"></script>
-<script type="module" src="assets/gestos.js?v=20261203c"></script>
+<script src="assets/tear.js?v=20261203d"></script>
+<script src="assets/tear-hardware.js?v=20261203d"></script>
+<script src="assets/tear-hero-templates.js?v=20261203d"></script>
+<script src="assets/tear-hero-tracks.js?v=20261203d"></script>
+<script src="assets/tear-hero-audio.js?v=20261203d"></script>
+<script src="assets/tear-hero.js?v=20261203d"></script>
+<script src="assets/unidades.js?v=20261203d"></script>
+<script src="assets/historia.js?v=20261203d"></script>
+<script src="assets/conta.js?v=20261203d"></script>
+<script src="assets/ui.js?v=20261203d"></script>
+<script src="assets/jogo.js?v=20261203d"></script>
+<script type="module" src="assets/gestos.js?v=20261203d"></script>
 <script>
   // aviso para quem abrir a versão completa num celular
   (function(){

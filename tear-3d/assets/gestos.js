@@ -14,7 +14,7 @@ const NOMES = {
   duas:'Duas mãos: zoom e giro', duas_pausa:'Duas mãos: descanso', nenhum:'Procurando as mãos'
 };
 
-let lm = null, running = false, stream = null, lastVT = -1;
+let lm = null, running = false, stream = null, lastVT = -1, pedido = 0;   // pedido: cancela uma ativação em andamento
 /* Desempenho: a detecção roda ~15 vezes por segundo (não a cada quadro) e o intervalo
    se ajusta sozinho ao tempo que o computador leva para detectar. O giro e o zoom são
    distribuídos entre os quadros do 3D, para o movimento continuar suave. */
@@ -47,12 +47,16 @@ function errMsg(e){
   return 'Não foi possível iniciar: ' + ((e && e.message) || e);
 }
 async function start(){
+  const meu = ++pedido;
   btn.disabled = true;
   try{
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('navegador sem acesso à câmera');
     if (!lm){ st.textContent = 'Carregando o modelo de detecção de mãos…'; await init(); }
+    if (meu !== pedido){ btn.disabled = false; return; }            // desligaram enquanto carregava
     st.textContent = 'Pedindo acesso à câmera…';
-    stream = await navigator.mediaDevices.getUserMedia({video:{width:{ideal:480}, height:{ideal:360}, frameRate:{ideal:30, max:30}, facingMode:'user'}, audio:false});
+    const s = await navigator.mediaDevices.getUserMedia({video:{width:{ideal:480}, height:{ideal:360}, frameRate:{ideal:30, max:30}, facingMode:'user'}, audio:false});
+    if (meu !== pedido){ s.getTracks().forEach(t => t.stop()); btn.disabled = false; return; }   // não deixa câmera esquecida ligada
+    stream = s;
     video.srcObject = stream; await video.play();
     ov.width = video.videoWidth || 640; ov.height = video.videoHeight || 480;
     camBox.hidden = false; running = true; document.body.classList.add('cam-on');
@@ -63,15 +67,31 @@ async function start(){
   btn.disabled = false;
 }
 function stop(){
+  pedido++;
   running = false;
   if (stream) stream.getTracks().forEach(t => t.stop());
-  stream = null; camBox.hidden = true; hideCursor(); document.body.classList.remove('cam-on');
+  stream = null;
+  try { video.pause(); video.srcObject = null; } catch(_){}
+  camBox.hidden = true; hideCursor(); document.body.classList.remove('cam-on');
   acc.th = acc.ph = acc.z = 0;
   if (window.loomAPI && window.loomAPI.setLite) window.loomAPI.setLite(false);
   S.g = 'nenhum'; S.prev = S.prev2 = null; S.two = 0;
   btn.textContent = 'Ativar câmera';
 }
 btn.addEventListener('click', () => { if (running){ stop(); st.textContent = 'Câmera desligada.'; } else start(); });
+const camX = $('#cam-x');
+if (camX) camX.addEventListener('click', () => { stop(); st.textContent = 'Câmera desligada.'; });
+
+// A câmera só fica ligada enquanto está sendo usada: desliga ao voltar ao início, ao abrir o jogo,
+// ao trocar de aba ou ao sair da página (a luz da webcam apaga junto).
+function desligarSe(motivo){ if (running || stream){ stop(); st.textContent = 'Câmera desligada ' + motivo + '. Ative de novo quando quiser.'; } }
+new MutationObserver(() => {
+  const b = document.body.classList;
+  if (b.contains('home-on')) desligarSe('ao voltar ao início');
+  else if (b.contains('hero-on')) desligarSe('durante o jogo');
+}).observe(document.body, {attributes:true, attributeFilter:['class']});
+document.addEventListener('visibilitychange', () => { if (document.hidden) desligarSe('porque a aba ficou em segundo plano'); });
+window.addEventListener('pagehide', () => { if (running || stream) stop(); });
 
 function tick(now){
   if (!running) return;

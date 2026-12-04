@@ -476,9 +476,10 @@ body.home-on #hw-status-badge, body.home-on #tip, body.home-on #cam, body.home-o
 /* produção ao vivo */
 .pv{margin:0 0 18px; padding-bottom:16px; border-bottom:1px solid var(--line)}
 .pv .ph{margin-top:0}
-.pv-ordem{list-style:none; display:flex; gap:6px; margin:10px 0 12px; padding:0}
-.pv-ordem li{flex:1; text-align:center; padding:7px 6px; border-radius:10px; background:var(--chip); font-size:13px; font-weight:600; color:var(--muted); position:relative; transition:background .2s, color .2s}
-.pv-ordem li + li::before{content:"→"; position:absolute; left:-10px; top:50%; transform:translateY(-50%); color:var(--muted); font-weight:400}
+.pv-ordem{list-style:none; display:flex; gap:12px; margin:10px 0 12px; padding:0; align-items:stretch}
+.pv-ordem li{flex:1; display:flex; align-items:center; justify-content:center; text-align:center; line-height:1.15; padding:7px 4px; border-radius:10px; background:var(--chip); font-size:12.5px; font-weight:600; color:var(--muted); position:relative; transition:background .2s, color .2s}
+.pv-ordem li.pv-volta{flex:none; width:30px; background:none; font-size:18px}
+.pv-ordem li + li::before{content:"→"; position:absolute; left:-11px; top:50%; transform:translateY(-50%); color:var(--muted); font-weight:400}
 .pv-ordem li.vez{background:var(--accent); color:#fff}
 .pv-ordem.feito li{animation:pv-ok .5s ease}
 @keyframes pv-ok{0%{box-shadow:0 0 0 0 rgba(58,167,109,.6)} 100%{box-shadow:0 0 0 8px rgba(58,167,109,0)}}
@@ -487,3 +488,5 @@ body.home-on #hw-status-badge, body.home-on #tip, body.home-on #cam, body.home-o
 .pv-msg{margin:6px 0 4px; font-size:13.5px; min-height:19px}
 .pv-msg[data-tom="ok"]{color:#2f8f5b; font-weight:600}
 .pv-msg[data-tom="err"]{color:#c23b3b}
+#cam .cam-x{position:absolute; top:6px; right:6px; width:26px; height:26px; border:0; border-radius:50%; background:rgba(0,0,0,.62); color:#fff; font-size:13px; cursor:pointer; z-index:2}
+#cam .cam-x:hover{background:#c23b3b}
