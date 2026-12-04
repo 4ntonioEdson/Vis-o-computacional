@@ -31,39 +31,42 @@
       id: 'iniciante',
       name: 'Iniciante',
       badge: 'Fácil',
-      bpm: 88,
-      travelMs: 1900,
-      perfectMs: 90,
-      goodMs: 175,
+      bpm: 64,
+      travelMs: 2700,
+      perfectMs: 100,
+      goodMs: 200,
       minSameLaneMs: 360,
       minAnyLaneMs: 250,
-      desc: 'Notas bem espaçadas e transições suaves entre as 3 trilhas.'
+      desc: 'Bem devagar, na ordem do tear: pedal, batente, pedal, batente.'
     },
     {
       id: 'artesao',
       name: 'Artesão',
       badge: 'Médio',
-      bpm: 112,
-      travelMs: 1450,
-      perfectMs: 75,
-      goodMs: 145,
+      bpm: 80,
+      travelMs: 2200,
+      perfectMs: 85,
+      goodMs: 165,
       minSameLaneMs: 260,
       minAnyLaneMs: 190,
-      desc: 'Alternâncias rápidas, duplas consecutivas e padrões sincopados.'
+      desc: 'Ritmo de trabalho na ordem do tear, com algumas pausas e contratempos.'
     },
     {
       id: 'mestre',
       name: 'Mestre',
       badge: 'Difícil',
-      bpm: 138,
-      travelMs: 1150,
-      perfectMs: 60,
-      goodMs: 120,
+      bpm: 100,
+      travelMs: 1750,
+      perfectMs: 70,
+      goodMs: 135,
       minSameLaneMs: 220,
       minAnyLaneMs: 165,
-      desc: 'Sequências intensas, escadas 1-2-3-2-1 e rajadas no limite!'
+      desc: 'Tecelã experiente: o ciclo do tear mais rápido, com colcheias.'
     }
   ];
+
+  // Ciclo do tear nas trilhas: 0 = pedal esquerdo, 1 = batente, 2 = pedal direito
+  const LOOM_CYCLE = [0, 1, 2, 1];
 
   // Bibliotecas de motivos musicais (Modo Ritmo Livre)
   const MOTIFS = {
@@ -653,7 +656,7 @@
     if (track.isFreeMode) {
       dom['th-spotlight-artist'].textContent = 'Modo Clássico • Groove do Tear';
       dom['th-spotlight-meta'].innerHTML = `
-        <span class="th-meta-chip">88–138 BPM</span>
+        <span class="th-meta-chip">64–100 BPM</span>
         <span class="th-meta-chip">64 fileiras</span>
         <span class="th-meta-chip">Ranking Oficial</span>
       `;
@@ -1372,23 +1375,16 @@
 
       for (let i = 0; i < motif.steps.length; i++) {
         const beatOffset = motif.steps[i][0];
-        let lane = motif.steps[i][1];
-        if (mirror) lane = 2 - lane;
+        // a trilha segue o ciclo do tear: pedal esq → batente → pedal dir → batente
+        let lane = LOOM_CYCLE[(run.cycleIdx || 0) % LOOM_CYCLE.length];
 
         const t = baseTime + beatOffset * beatMs;
 
-        // Proteção contra o debounce físico de 50ms do ESP32 (mesma trilha >= 220ms)
-        if (t - run.lastLaneTime[lane] < diff.minSameLaneMs) {
-          const altLanes = [0, 1, 2].filter((l) => l !== lane && (t - run.lastLaneTime[l] >= diff.minSameLaneMs));
-          if (altLanes.length) {
-            lane = altLanes[(run.motifCounter + i) % altLanes.length];
-          } else {
-            continue;
-          }
-        }
-        if (t - run.lastAnyNoteTime < diff.minAnyLaneMs) {
+        // Proteção contra o debounce físico do ESP32: se não der tempo, pula a nota (a ordem não muda)
+        if (t - run.lastLaneTime[lane] < diff.minSameLaneMs || t - run.lastAnyNoteTime < diff.minAnyLaneMs) {
           continue;
         }
+        run.cycleIdx = (run.cycleIdx || 0) + 1;
 
         const inPhrase = isPowerBlock && phraseCount < 6;
         run.notes.push({

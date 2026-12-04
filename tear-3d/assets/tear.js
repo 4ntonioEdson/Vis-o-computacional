@@ -745,6 +745,7 @@ window.TEAR = { PARTS, TOUR, GROUPS, setSel: k => setSel(k), get selected(){ ret
 
 /* ---------- API para o controle por gestos ---------- */
 window.loomAPI = {
+  camera(){ return { theta: ctl.theta, phi: ctl.phi, r: ctl.r }; },
   // durante o TearHero os gestos não mexem na câmera nem selecionam peças
   orbit(dth, dph){ if (heroMode) return; tween = null; lastInput = performance.now(); ctl.theta -= dth; ctl.phi = clamp(ctl.phi - dph, .12, 1.52); },
   zoom(f){ if (heroMode) return; tween = null; lastInput = performance.now(); ctl.r = clamp(ctl.r*f, 120, 900); },
@@ -971,10 +972,12 @@ window.loomHardware = {
 };
 
 /* ---------- interface de apresentação ---------- */
-let lastInput = performance.now(), autoRot = true;
+// O tear só gira sozinho se a pessoa ligar a opção em Mais (fica salvo neste navegador)
+let lastInput = performance.now(), autoRot = (() => { try { return localStorage.getItem('tear.girar') === '1'; } catch (_) { return false; } })();
 const markInput = () => { lastInput = performance.now(); };
 cv.addEventListener('pointerdown', markInput); cv.addEventListener('wheel', markInput, {passive:true});
-$('#autorot').addEventListener('change', e => { autoRot = e.target.checked; });
+$('#autorot').checked = autoRot;
+$('#autorot').addEventListener('change', e => { autoRot = e.target.checked; try { localStorage.setItem('tear.girar', autoRot ? '1' : '0'); } catch (_) {} });
 
 const tip = $('#tip'); let hoverT = 0;
 cv.addEventListener('pointermove', e => {

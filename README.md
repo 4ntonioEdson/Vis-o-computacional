@@ -6,7 +6,7 @@ Publicado em: https://raizes-do-tear-desafio.netlify.app (pasta `tear-3d`, ver `
 
 ## Como o site está organizado
 
-- **Início** (`index.html`): o tear gira ao fundo, com dois caminhos: *Explorar o tear* (principal) e *Jogar TearHero* (extra), além do link para o ranking.
+- **Início** (`index.html`): o tear ao fundo (só gira sozinho se ligar em Mais → "Girar o tear sozinho"), com dois caminhos: *Explorar o tear* (principal) e *Jogar TearHero* (extra), além do link para o ranking.
 - **Explorar**:
   - Clique numa peça para ver o que ela faz, ou use "Ver as peças uma a uma".
   - O ciclo de 4 passos fica embaixo.
@@ -43,7 +43,20 @@ Atalhos: `H` história, `P` produção, `1/2/3` (ou `A/S/D`) pedais e batente, `
 
 ## Músicas do TearHero
 
-O catálogo fica em `assets/tracks/manifest.json`. Os arquivos de áudio (`audio.ogg`) e as capas **não vão para o Git nem para o site público**, porque são músicas comerciais. O jogo mostra uma música só quando o áudio dela existe no servidor. No site público aparece apenas o *Ritmo Livre*, o único modo que conta para o ranking online. No computador do estande, com os `.ogg` na pasta da faixa, as músicas aparecem sozinhas e guardam o recorde no navegador.
+O catálogo fica em `assets/tracks/manifest.json`.
+
+- **No site (pastas `pd-*`):** 6 melodias em **domínio público** com arranjo e gravação do próprio projeto, gerados por `tools/gerar_musicas.py`:
+  - Ciranda, Cirandinha
+  - Brilha, Brilha, Estrelinha
+  - Bate o Sino
+  - Ode à Alegria
+  - Minueto em Sol
+  - Na Gruta do Rei da Montanha
+
+  Para mudar ou acrescentar uma música, edite a lista `MUSICAS` no script e rode `python3 tools/gerar_musicas.py`.
+- **Músicas comerciais do Antonio** (Linkin Park, Ramones…): os `audio.ogg` **não vão para o Git nem para o site público**. No computador do estande, com os arquivos na pasta da faixa, elas aparecem sozinhas. O jogo só mostra uma música quando o áudio dela existe.
+
+Em todas as músicas e no Ritmo Livre as notas seguem a ordem do tear: **pedal esquerdo → batente → pedal direito → batente**. O ritmo vem da melodia. O recorde das músicas fica salvo no navegador; o Ritmo Livre vai para o ranking online.
 
 ## ESP32 (pedais e batente)
 

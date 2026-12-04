@@ -1,0 +1,1075 @@
+{
+ "version": 1,
+ "id": "pd-06-na-gruta-do-rei-da-montanha",
+ "bpm": 84,
+ "offsetMs": 0,
+ "endTimeMs": null,
+ "previewStart": 14.29,
+ "previewDuration": 14.0,
+ "tempoChanges": [
+  {
+   "timeMs": 0,
+   "bpm": 84
+  },
+  {
+   "timeMs": 25714,
+   "bpm": 92
+  },
+  {
+   "timeMs": 46584,
+   "bpm": 102
+  },
+  {
+   "timeMs": 65407,
+   "bpm": 112
+  }
+ ],
+ "powerPhrases": [],
+ "notes": [
+  {
+   "time": 2857,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 3214,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 3571,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 3929,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 4286,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 4643,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 5000,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 5714,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 6071,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 6429,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 7143,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 7500,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 7857,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 8571,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 8929,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 9286,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 9643,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 10000,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 10357,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 10714,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 11071,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 11429,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 11786,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 12143,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 12500,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 12857,
+   "lane": 1,
+   "duration": 1214
+  },
+  {
+   "time": 14286,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 14643,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 15000,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 15357,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 15714,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 16071,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 16429,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 17143,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 17500,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 17857,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 18571,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 18929,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 19286,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 20000,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 20357,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 20714,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 21071,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 21429,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 21786,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 22143,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 22500,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 22857,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 23214,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 23571,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 23929,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 24286,
+   "lane": 1,
+   "duration": 1214
+  },
+  {
+   "time": 25714,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 26040,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 26366,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 26693,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 27019,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 27345,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 27671,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 28323,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 28649,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 28975,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 29627,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 29953,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 30280,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 30932,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 31258,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 31584,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 31910,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 32236,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 32562,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 32888,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 33214,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 33540,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 33866,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 34193,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 34519,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 34845,
+   "lane": 1,
+   "duration": 1109
+  },
+  {
+   "time": 36149,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 36475,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 36801,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 37127,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 37453,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 37780,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 38106,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 38758,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 39084,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 39410,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 40062,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 40388,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 40714,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 41366,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 41693,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 42019,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 42345,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 42671,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 42997,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 43323,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 43649,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 43975,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 44301,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 44627,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 44953,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 45280,
+   "lane": 1,
+   "duration": 1109
+  },
+  {
+   "time": 46584,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 46878,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 47172,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 47466,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 47760,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 48054,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 48349,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 48937,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 49231,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 49525,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 50113,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 50407,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 50701,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 51290,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 51584,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 51878,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 52172,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 52466,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 52760,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 53054,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 53349,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 53643,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 53937,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 54231,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 54525,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 54819,
+   "lane": 1,
+   "duration": 1000
+  },
+  {
+   "time": 55996,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 56290,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 56584,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 56878,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 57172,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 57466,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 57760,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 58349,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 58643,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 58937,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 59525,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 59819,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 60113,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 60701,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 60996,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 61290,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 61584,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 61878,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 62172,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 62466,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 62760,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 63054,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 63349,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 63643,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 63937,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 64231,
+   "lane": 1,
+   "duration": 1000
+  },
+  {
+   "time": 65407,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 65675,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 65943,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 66211,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 66479,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 66747,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 67015,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 67550,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 67818,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 68086,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 68622,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 68890,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 69157,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 69693,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 69961,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 70229,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 70497,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 70765,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 71032,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 71300,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 71568,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 71836,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 72104,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 72372,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 72640,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 72907,
+   "lane": 1,
+   "duration": 911
+  },
+  {
+   "time": 73979,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 74247,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 74515,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 74782,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 75050,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 75318,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 75586,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 76122,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 76390,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 76657,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 77193,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 77461,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 77729,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 78265,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 78532,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 78800,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 79068,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 79336,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 79604,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 79872,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 80140,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 80407,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 80675,
+   "lane": 0,
+   "duration": 0
+  },
+  {
+   "time": 80943,
+   "lane": 1,
+   "duration": 0
+  },
+  {
+   "time": 81211,
+   "lane": 2,
+   "duration": 0
+  },
+  {
+   "time": 81479,
+   "lane": 1,
+   "duration": 911
+  }
+ ],
+ "overrides": {
+  "iniciante": null,
+  "artesao": null,
+  "mestre": null
+ }
+}

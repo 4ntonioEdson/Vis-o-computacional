@@ -33,11 +33,11 @@
       id: 'iniciante',
       name: 'Iniciante',
       badge: 'Fácil',
-      travelMs: 1850,
-      perfectMs: 95,
-      goodMs: 180,
-      minSameLaneMs: 460,
-      minAnyLaneMs: 340,
+      travelMs: 2700,
+      perfectMs: 100,
+      goodMs: 200,
+      minSameLaneMs: 900,
+      minAnyLaneMs: 560,
       minSustainMs: 450,
       speedLabel: 'Velocidade suave',
       densityLabel: 'Densidade leve',
@@ -47,11 +47,11 @@
       id: 'artesao',
       name: 'Artesão',
       badge: 'Médio',
-      travelMs: 1450,
-      perfectMs: 75,
-      goodMs: 145,
-      minSameLaneMs: 310,
-      minAnyLaneMs: 220,
+      travelMs: 2200,
+      perfectMs: 85,
+      goodMs: 165,
+      minSameLaneMs: 640,
+      minAnyLaneMs: 380,
       minSustainMs: 300,
       speedLabel: 'Velocidade equilibrada',
       densityLabel: 'Densidade média',
@@ -61,11 +61,11 @@
       id: 'mestre',
       name: 'Mestre',
       badge: 'Difícil',
-      travelMs: 1150,
-      perfectMs: 60,
-      goodMs: 120,
-      minSameLaneMs: 210,
-      minAnyLaneMs: 155,
+      travelMs: 1750,
+      perfectMs: 70,
+      goodMs: 135,
+      minSameLaneMs: 460,
+      minAnyLaneMs: 260,
       minSustainMs: 260,
       speedLabel: 'Velocidade rápida',
       densityLabel: 'Chart completo',
@@ -75,6 +75,8 @@
 
   // Guarda física mínima do ESP32 (debounce de 50ms + tempo mecânico de acionamento)
   const ESP32_MIN_SAME_LANE_MS = 210;
+  // Ciclo do tear nas trilhas: 0 = pedal esquerdo, 1 = batente, 2 = pedal direito
+  const LOOM_CYCLE = [0, 1, 2, 1];
   const ESP32_MIN_ANY_LANE_MS = 155;
   const SUSTAIN_MIN_DURATION_MS = 260;
 
@@ -452,6 +454,10 @@
         activeSustainEnd = Math.max(activeSustainEnd, n.time + dur);
       }
     }
+
+    // 2b. Ordem do tear: pedal esquerdo → batente → pedal direito → batente (como no tear de verdade).
+    // O ritmo da música é mantido; só a trilha de cada nota segue o ciclo.
+    for (let i = 0; i < selected.length; i++) selected[i].lane = LOOM_CYCLE[i % LOOM_CYCLE.length];
 
     // 3. Recorte ergonômico de caudas (evita que sustain encoste na próxima nota da mesma trilha)
     for (let i = 0; i < selected.length; i++) {
