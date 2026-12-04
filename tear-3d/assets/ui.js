@@ -89,6 +89,106 @@
   new MutationObserver(posicionarPedais).observe(body, { attributes: true, attributeFilter: ['class'], childList: true });
   posicionarPedais();
 
+  /* ---------- produção ao vivo: conta o que a pessoa tece ----------
+     Uma passada = pedal → batente → o outro pedal (o segundo pedal troca a cala e trava a trama;
+     ele também abre a próxima passada). Vale para o ESP32 (USB/Bluetooth), os botões e as teclas.
+     A animação automática não conta. */
+  const pv = { passadas: 0, erros: 0, pedal: null, espera: 'pedal', inicio: 0, ultima: 0 };
+  window.prodVivo = {
+    get passadas() { return pv.passadas; },
+    cm() { return pv.passadas / ppc(); },
+    rotulo() {
+      return pv.passadas + (pv.passadas === 1 ? ' passada' : ' passadas') + ' · ' + fmtCm(pv.passadas / ppc());
+    },
+    zerar
+  };
+  function num(id, padrao) {
+    const el = document.getElementById(id);
+    const v = el ? parseFloat(String(el.value).replace(',', '.')) : NaN;
+    return v > 0 ? v : padrao;
+  }
+  const ppc = () => num('p-ppc', 2);
+  const comp = () => num('p-L', 60);
+  const br = (v, d) => v.toFixed(d).replace('.', ',');
+  function fmtCm(cm) { return cm < 100 ? br(cm, cm < 10 && cm % 1 ? 1 : 0) + ' cm' : br(cm / 100, 2) + ' m'; }
+  function fmtTempo(min) {
+    if (!isFinite(min) || min <= 0) return '–';
+    if (min < 1) return Math.max(1, Math.round(min * 60)) + ' s';
+    if (min < 60) return Math.round(min) + ' min';
+    const h = Math.floor(min / 60), m = Math.round(min - h * 60);
+    return h + ' h' + (m ? ' ' + m + ' min' : '');
+  }
+  const NOME = { pedal_esq: 'pedal esquerdo', pedal_dir: 'pedal direito', batente: 'batente' };
+  const oposto = (p) => (p === 'pedal_esq' ? 'pedal_dir' : 'pedal_esq');
+
+  function aoAcionar(sensor) {
+    const agora = performance.now();
+    let msg = '', erro = false, contou = false;
+    if (pv.espera === 'pedal') {
+      if (sensor === 'batente') { erro = true; msg = 'Primeiro um pedal: ele abre a cala para a naveta passar.'; }
+      else { pv.pedal = sensor; pv.espera = 'batente'; msg = 'Cala aberta. Agora o batente.'; }
+    } else if (pv.espera === 'batente') {
+      if (sensor === 'batente') { pv.espera = 'pedal2'; msg = 'Trama batida. Agora o ' + NOME[oposto(pv.pedal)] + '.'; }
+      else if (sensor === pv.pedal) { erro = true; msg = 'Esse pedal já está pisado. Agora é o batente.'; }
+      else { erro = true; pv.pedal = sensor; msg = 'Trocou a cala sem bater a trama. Agora o batente.'; }
+    } else { // espera o outro pedal
+      if (sensor === oposto(pv.pedal)) {
+        pv.passadas++; contou = true;
+        if (!pv.inicio) pv.inicio = agora;
+        pv.ultima = agora;
+        pv.pedal = sensor; pv.espera = 'batente';
+        msg = 'Passada ' + pv.passadas + ' travada! A cala já trocou: agora o batente.';
+      } else if (sensor === 'batente') { erro = true; msg = 'Já bateu. Agora o ' + NOME[oposto(pv.pedal)] + '.'; }
+      else { erro = true; msg = 'É o outro pedal: o ' + NOME[oposto(pv.pedal)] + '.'; }
+    }
+    if (erro) pv.erros++;
+    desenharPV(msg, erro, contou);
+  }
+
+  function zerar() {
+    pv.passadas = 0; pv.erros = 0; pv.pedal = null; pv.espera = 'pedal'; pv.inicio = 0; pv.ultima = 0;
+    desenharPV('Comece pisando num pedal.', false, false);
+  }
+
+  function desenharPV(msg, erro, contou) {
+    const set = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
+    const cm = pv.passadas / ppc(), L = comp();
+    const pct = Math.min(100, (cm % L) / L * 100);
+    const tapetes = Math.floor(cm / L);
+    set('pv-pass', String(pv.passadas));
+    set('pv-cm', fmtCm(cm));
+    set('pv-tap', tapetes ? tapetes + (tapetes === 1 ? ' tapete + ' : ' tapetes + ') + Math.round(pct) + '%' : Math.round(pct) + '% do tapete');
+    set('pv-err', String(pv.erros));
+    const bar = document.getElementById('pv-bar'); if (bar) bar.style.width = pct.toFixed(1) + '%';
+    // ritmo: passadas por minuto desde a primeira passada
+    const min = pv.passadas > 1 ? (pv.ultima - pv.inicio) / 60000 : 0;
+    const ritmo = min > 0 ? (pv.passadas - 1) / min : 0;
+    set('pv-ritmo', ritmo ? br(ritmo, ritmo < 10 ? 1 : 0) + ' por min' : '–');
+    const proj = document.getElementById('pv-proj');
+    if (proj) {
+      proj.hidden = !(ritmo && pv.passadas >= 4);
+      if (!proj.hidden) {
+        const minTapete = (L * ppc()) / ritmo;
+        proj.textContent = 'Nesse ritmo, só tecendo, um tapete de ' + fmtCm(L) + ' leva cerca de ' + fmtTempo(minTapete) +
+          ' (' + Math.round(L * ppc()) + ' passadas). Na oficina, contando preparo e acabamento, a artesã faz um a cada 2 h.';
+      }
+    }
+    const m = document.getElementById('pv-msg');
+    if (m && msg) { m.textContent = msg; m.dataset.tom = erro ? 'err' : contou ? 'ok' : ''; }
+    if (msg) set('pv-ult', erro ? 'a última foi fora' : 'a última foi certa');
+    if (!pv.passadas && !pv.erros && pv.espera === 'pedal') set('pv-ult', '–');
+    document.querySelectorAll('#pv-ordem li').forEach((li) => {
+      li.classList.toggle('vez', li.dataset.passo === pv.espera);
+    });
+    const ordem = document.getElementById('pv-ordem');
+    if (ordem && contou) { ordem.classList.remove('feito'); void ordem.offsetWidth; ordem.classList.add('feito'); }
+  }
+
+  window.addEventListener('tear:acao', (e) => { if (e.detail && e.detail.sensor) aoAcionar(e.detail.sensor); });
+  const zb = document.getElementById('pv-zerar'); if (zb) zb.addEventListener('click', zerar);
+  ['p-ppc', 'p-L'].forEach((id) => { const el = document.getElementById(id); if (el) el.addEventListener('input', () => desenharPV('', false, false)); });
+  desenharPV('Comece pisando num pedal.', false, false);
+
   /* ---------- início ---------- */
   const params = new URLSearchParams(location.search);
   if (params.has('explorar')) explorar();

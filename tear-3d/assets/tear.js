@@ -542,7 +542,10 @@ function applyPose(p){
   }
   dyn.clothRoll.rotation.x = -p.adv * (TILE_LEN/PICKS_PER_TILE) / 9;
   dyn.warpRoll.rotation.x = -p.adv * (TILE_LEN/PICKS_PER_TILE) / 11;
-  picksEl.textContent = `${p.pick} ${p.pick === 1 ? 'passada' : 'passadas'}`;
+  // tecendo com os pedais: mostra a produção ao vivo; na animação automática, as passadas da animação
+  picksEl.textContent = (window.loomHardware && window.loomHardware.hardwareActive && window.prodVivo)
+    ? window.prodVivo.rotulo()
+    : `${p.pick} ${p.pick === 1 ? 'passada' : 'passadas'}`;
 }
 
 /* ---------- visibilidade, explosão, seleção ---------- */
