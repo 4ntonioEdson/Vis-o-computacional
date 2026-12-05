@@ -181,10 +181,6 @@
         }));
         tracks = tracks.filter((_, i) => ok[i]);
       }
-      // Injeta "Ritmo Livre" automaticamente ao final do catálogo
-      if (!tracks.some((t) => t.isFreeMode)) {
-        tracks.push(Object.assign({}, FREE_MODE_TRACK));
-      }
       cachedManifest = tracks;
       manifestPromise = null;
       return tracks;
